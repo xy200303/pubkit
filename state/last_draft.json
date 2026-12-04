@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "title": "1.1 万亿参数的 Ergo，把开源竞赛换了个记分牌",
+  "media_id": "udEzBPD4c-mwspwLBuk6wiHeBRg7ANhWeB4wYOlOFa6qyqQsPbxtf8qkw3m_1Sm9",
+  "artifacts": {
+    "html": "/root/Desktop/微信公众号/assets/draft-1796263547.html",
+    "cover": "/root/Desktop/微信公众号/articles/2026-12-03-ergo/images/cover.png",
+    "preview": "",
+    "qr": ""
+  },
+  "preview_url": "",
+  "steps": [
+    "render:wemd",
+    "engine:api",
+    "cover-media",
+    "draft:api",
+    "browser-post:skipped:未登录或 token 丢失，请在浏览器里扫码登录公众号后台"
+  ],
+  "seconds": 38.4,
+  "ts": "2026-12-03 10:06:24"
+}

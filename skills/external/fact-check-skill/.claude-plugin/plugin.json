@@ -1,0 +1,11 @@
+{
+  "name": "fact-check",
+  "version": "0.1.0",
+  "description": "Claude Code skill for verifying claims, detecting outdated information, and preventing AI hallucinations",
+  "author": {
+    "name": "Rush",
+    "url": "https://futurizerush.github.io"
+  },
+  "repository": "https://github.com/FuturizeRush/fact-check-skill",
+  "license": "MIT"
+}

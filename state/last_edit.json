@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "appmsgid": 100000411,
+  "title": "GLM-5.4 发布两天，跑分只拿了 28 分",
+  "artifacts": {
+    "html": "/root/Desktop/微信公众号/assets/edit-1795588749.html",
+    "cover": "",
+    "preview": "https://mp.weixin.qq.com/mp/previewdraft?__biz=MzY5ODEwNzE1OA==&tempkey=MTQwMV9kVGhTZVYxT1JlLzg0bnZHV0NEcC1PVmNETnE0TmMtNFpLVXo0a0FDeE10cGJTeTE4VndKVlJfU2x6WUhwUExfaWtKRG0zYTJGYWZ5Y1dzZ3QxRkJvZTdsR00zczhCM08zU2M4QUF%2Bfg%3D%3D&"
+  },
+  "preview_url": "https://mp.weixin.qq.com/mp/previewdraft?__biz=MzY5ODEwNzE1OA==&tempkey=MTQwMV9kVGhTZVYxT1JlLzg0bnZHV0NEcC1PVmNETnE0TmMtNFpLVXo0a0FDeE10cGJTeTE4VndKVlJfU2x6WUhwUExfaWtKRG0zYTJGYWZ5Y1dzZ3QxRkJvZTdsR00zczhCM08zU2M4QUF%2Bfg%3D%3D&",
+  "body": {
+    "chars": 1767,
+    "styled": 44,
+    "head": "有个叫 Paweł Huryn 的产品经理，11 月 24 "
+  },
+  "steps": [
+    "found:100000411",
+    "opened",
+    "render:wemd",
+    "meta",
+    "body:cleared",
+    "body",
+    "saved",
+    "preview"
+  ],
+  "seconds": 36.6,
+  "ts": "2026-11-25 14:39:41"
+}

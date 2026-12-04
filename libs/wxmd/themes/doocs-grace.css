@@ -1,0 +1,222 @@
+:root {
+  --md-primary-color: __PRIMARY__;
+  --md-font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  --md-font-size: 16px;
+  --md-line-height: 1.75;
+  --md-block-spacing: 1;
+  --md-link-color: __PRIMARY__;
+  --foreground: 222 12% 12%;
+}
+
+/**
+ * MD base theme styles
+ * Base element styles and CSS variable definitions
+ */
+
+/* ==================== Container ==================== */
+section,
+#wemd .container {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wemd {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wemd section > :first-child {
+  margin-top: 0 !important;
+}
+
+/*
+ * Reset for exported HTML / share pages / VSCode preview (no Tailwind preflight).
+ * Browser defaults leak in (e.g. blockquote 40px side margins, table border-collapse: separate).
+ * Reset horizontal (and top) margins so export matches in-app preview.
+ * Vertical spacing comes from theme blockquote { margin-bottom }; do not zero all margins here.
+ * section selector covers VSCode preview (no #wemd; content in section.container).
+ */
+#wemd blockquote,
+section blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  margin-top: 0;
+}
+
+#wemd table,
+section table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.mermaid-diagram .nodeLabel p {
+  color: unset !important;
+  letter-spacing: unset !important;
+}
+
+/* ==================== Inline emoji ====================
+ * `<img class="md-emoji">` comes from `<Emoji id="…">` (and legacy
+ * `{{emoji:id}}`). Native pixel sizing makes the image dwarf the surrounding
+ * text; constrain to the line box so it reads as an inline character.
+ */
+#wemd img.md-emoji,
+section img.md-emoji {
+  max-height: 1.4em;
+  width: auto;
+  vertical-align: text-bottom;
+  margin: 0 0.1em;
+  display: inline;
+}
+
+/*
+ * Original-size stickers (`width="N%"`) use a separate class so the line-box
+ * cap above does not shrink them. Keep aspect ratio and stay inside the article.
+ */
+#wemd img.md-asset-img,
+section img.md-asset-img {
+  height: auto;
+  max-width: 100%;
+  vertical-align: text-bottom;
+  display: inline;
+}
+
+/**
+ * MD grace theme (@brzhang) — refinements on default
+ */
+
+/* Headings */
+h1 {
+  padding: 0.5em 1em;
+  border-bottom: 2px solid __PRIMARY__;
+  font-size: 22.4px;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+h2 {
+  padding: 0.3em 1em;
+  border-radius: 8px;
+  font-size: 20.8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+h3 {
+  padding-left: 12px;
+  font-size: 19.2px;
+  border-left: 4px solid __PRIMARY__;
+  border-bottom: 1px dashed __PRIMARY__;
+}
+
+h4 {
+  font-size: 17.6px;
+}
+
+h5 {
+  font-size: 16px;
+}
+
+h6 {
+  font-size: 16px;
+}
+
+/* Blockquote */
+blockquote {
+  font-style: italic;
+  padding: 1em 1em 1em 2em;
+  border-left: 4px solid __PRIMARY__;
+  border-radius: 6px;
+  color: rgba(0, 0, 0, 0.6);
+  background: var(--md-blockquote-background, transparent);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+  margin-bottom: 1.0em;
+}
+
+.markdown-alert {
+  font-style: italic;
+}
+
+/* Inline code */
+.codespan {
+  font-family: 'Fira Code', Menlo, Operator Mono, Consolas, Monaco, monospace;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Code blocks */
+pre.code__pre,
+.hljs.code__pre {
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.05);
+}
+
+pre.code__pre > code,
+.hljs.code__pre > code {
+  font-family: 'Fira Code', Menlo, Operator Mono, Consolas, Monaco, monospace;
+}
+
+/* Images */
+img {
+  border-radius: 8px;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+figcaption,
+.md-figcaption {
+  text-align: center;
+  color: #888;
+  font-size: 0.8em;
+}
+
+/* Lists */
+ol {
+  padding-left: 1.5em;
+}
+
+ul {
+  list-style: none;
+  padding-left: 1.5em;
+}
+
+li {
+  margin: 0.5em 8px;
+}
+
+/* Horizontal rules */
+hr {
+  height: 1px;
+  border: none;
+  margin: 2.0em 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0));
+}
+
+/* Tables */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+  margin: 1.0em 8px;
+  color: hsl(222 12% 12%);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+thead {
+  color: #fff;
+}
+
+td {
+  padding: 0.5em 1em;
+}
+
+/* Emphasis */
+em {
+  font-style: italic;
+  font-size: inherit;
+}
+
+/* Links */
+a {
+  color: __PRIMARY__;
+  text-decoration: none;
+}

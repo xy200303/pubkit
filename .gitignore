@@ -1,0 +1,20 @@
+# 密钥
+.env
+*.key
+**/session.key
+
+# 运行产物与缓存
+assets/
+logs/
+attachments/
+inbox/
+state/history.json
+state/wx_session.json
+*.log
+__pycache__/
+node_modules/
+.venv/
+
+# 大图与临时
+demos/**/*.png
+/tmp/
