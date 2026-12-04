@@ -7,10 +7,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .env import STATE_ACCOUNTS_DIR, AccountConfig
+from .env import STATE_ACCOUNTS_DIR, WORKSPACE_ROOT, AccountConfig
 
-ROOT = Path(__file__).resolve().parent.parent
-GLOBAL_HISTORY_FILE = ROOT / "state" / "history.json"
+ROOT = WORKSPACE_ROOT
+GLOBAL_HISTORY_FILE = WORKSPACE_ROOT / "state" / "history.json"
 
 STYLE_POOL: list[tuple[str, str]] = [
     ("doocs-default", "#0F4C81"),

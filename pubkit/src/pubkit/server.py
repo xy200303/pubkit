@@ -32,6 +32,7 @@ from .adapt import (
 from .bp import BPError, BrowserPilot
 from .cache import record_history
 from .env import (
+    WORKSPACE_ROOT,
     AccountConfig,
     AccountConfigError,
     list_accounts,
@@ -50,8 +51,8 @@ from .platforms import csdn as csdn_plat
 from .platforms import wechat as wx_plat
 from .platforms import zhihu as zhihu_plat
 
-ROOT = Path(__file__).resolve().parent.parent
-LOG_DIR = ROOT / "logs"
+ROOT = WORKSPACE_ROOT
+LOG_DIR = WORKSPACE_ROOT / "logs"
 CALL_LOG = LOG_DIR / "tool-calls.jsonl"
 ALL_PLATFORMS = ("wechat", "csdn", "zhihu")
 

@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 from pubkit.adapt import (
     ArticleValidationError,
@@ -19,11 +24,11 @@ from pubkit.adapt import (
     validate_article,
 )
 from pubkit.cache import get_cached_image, set_cached_image
-from pubkit.env import list_accounts, load_account
+from pubkit.env import WORKSPACE_ROOT, list_accounts, load_account
 from pubkit.image import crop_cover_16x9
 from pubkit.server import md_render, pub_publish
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = WORKSPACE_ROOT
 
 
 class PubkitMultiAccountTestSuite(unittest.TestCase):

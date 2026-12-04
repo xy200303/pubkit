@@ -38,9 +38,6 @@ TITLE_XPATH = "(//div[contains(@class,'ProseMirror')])[1]"
 BODY_XPATH = "(//div[contains(@class,'ProseMirror')])[2]"
 BODY_JS = "document.querySelectorAll('.ProseMirror')[1]"
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-TOKEN_CACHE = ROOT / "state" / "wx_token.json"
-
 
 class WeChatError(RuntimeError):
     pass

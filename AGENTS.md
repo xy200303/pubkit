@@ -22,17 +22,19 @@ accounts/                 # 多账号配置：一账号矩阵一份 <id>.env（�
 .agents/
   plugins/pubkit/         # 自动挂载 pubkit MCP 服务
   skills/                 # 核心技能（multi-platform-publisher / wechat-writer / data-chart）
-pubkit/                   # 本地 MCP + CLI 服务（跨 Windows / macOS / Linux）
-  server.py               # MCP 工具定义（唯一入口）
-  __main__.py             # stdio MCP 与命令行入口（pubkit / pubkit.cmd）
-  bp.py                   # BrowserPilot 跨平台客户端（支持按环境名或 ID 路由、合成富文本粘贴）
-  adapt.py                # 一源三端编译器（公众号内联 HTML / CSDN GFM / 知乎 md2zhihu）
-  cache.py                # 三平台隔离图床哈希缓存与选题历史去重
-  image.py / render.py    # AI 生图、流程图、公众号样式渲染
-  platforms/
-    wechat.py             # 微信公众号驱动（官方接口 + 浏览器双引擎）
-    csdn.py               # CSDN 双栏 Markdown 编辑器驱动（editor.csdn.net/md/）
-    zhihu.py              # 知乎专栏驱动（zhuanlan.zhihu.com/write）
+pubkit/                   # 标准 src/ 布局 Python 包（MCP + CLI 服务，跨 Windows / macOS / Linux）
+  pyproject.toml          # PEP 621 标准项目定义
+  pubkit / pubkit.cmd     # 免安装跨平台启动器
+  src/pubkit/
+    server.py             # MCP 工具定义（唯一入口）
+    __main__.py           # stdio MCP 与命令行入口
+    env.py                # 无状态多账号配置加载（accounts/<id>.env）
+    bp.py                 # BrowserPilot 跨平台客户端（支持按环境名或 ID 路由、合成富文本粘贴）
+    adapt.py              # 一源三端编译器（公众号内联 HTML / CSDN GFM / 知乎 md2zhihu）
+    cache.py              # 按账号 + 平台双重隔离的图床哈希缓存与历史去重
+    image.py / render.py  # AI 生图、流程图、公众号样式渲染
+    platforms/            # wechat.py / csdn.py / zhihu.py 三端驱动
+  tests/                  # 单元测试
 libs/wxmd/                # 微信公众号 13 套主题 CSS 内联渲染器
 pipeline/
   DAILY.md                # 操作手册（命令与工具怎么用）

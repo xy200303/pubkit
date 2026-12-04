@@ -8,9 +8,11 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-BRIDGE = ROOT / "libs" / "wxmd" / "render.mjs"
-ASSETS = ROOT / "assets"
+from .env import WORKSPACE_ROOT
+
+ROOT = WORKSPACE_ROOT
+BRIDGE = WORKSPACE_ROOT / "libs" / "wxmd" / "render.mjs"
+ASSETS = WORKSPACE_ROOT / "assets"
 
 WEMD_THEMES = [
     "academic-paper",

@@ -12,9 +12,28 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-ACCOUNTS_DIR = ROOT / "accounts"
-STATE_ACCOUNTS_DIR = ROOT / "state" / "accounts"
+def find_workspace_root() -> Path:
+    """定位工作区根目录：优先 PUBKIT_WORKSPACE → 向上查找含 accounts/ 或 AGENTS.md 的根目录 → 回退源码包第 4 级父目录。"""
+    env_ws = os.environ.get("PUBKIT_WORKSPACE", "").strip()
+    if env_ws:
+        p = Path(env_ws).expanduser().resolve()
+        if p.exists():
+            return p
+
+    here = Path(__file__).resolve()
+    for base in [here, Path.cwd().resolve()]:
+        for cand in [base, *base.parents]:
+            if (cand / "AGENTS.md").exists() and (cand / "accounts").exists():
+                return cand
+
+    # repo/pubkit/src/pubkit/env.py -> parents[3] == repo/
+    return here.parents[3] if len(here.parents) >= 4 else Path.cwd().resolve()
+
+
+WORKSPACE_ROOT = find_workspace_root()
+ROOT = WORKSPACE_ROOT
+ACCOUNTS_DIR = WORKSPACE_ROOT / "accounts"
+STATE_ACCOUNTS_DIR = WORKSPACE_ROOT / "state" / "accounts"
 
 PLATFORM_ENV_KEYS = {
     "wechat": "WX_BP_ENV",

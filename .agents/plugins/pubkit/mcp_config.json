@@ -7,6 +7,7 @@
         "pubkit"
       ],
       "env": {
+        "PYTHONPATH": "pubkit/src",
         "PYTHONIOENCODING": "utf-8"
       }
     }

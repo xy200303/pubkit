@@ -11,10 +11,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .env import AccountConfig, resolve_optional_account
+from .env import WORKSPACE_ROOT, AccountConfig, resolve_optional_account
 
-ROOT = Path(__file__).resolve().parent.parent
-ASSETS = ROOT / "assets"
+ROOT = WORKSPACE_ROOT
+ASSETS = WORKSPACE_ROOT / "assets"
 
 POLL_INTERVAL = 3
 POLL_TIMEOUT = 300
