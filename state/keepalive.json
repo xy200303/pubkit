@@ -1,8 +1,0 @@
-{
-  "ts": "2026-12-04 16:31:04",
-  "fail_streak": 0,
-  "ok": false,
-  "alerted": true,
-  "reason": "标签 URL 里没有 token，可能已被踢到登录页",
-  "url": "https://mp.weixin.qq.com/"
-}

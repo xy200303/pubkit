@@ -1,20 +1,27 @@
-# 密钥
+# 密钥与多账号环境配置（仅保留 accounts/_template.env 与 accounts/README.md）
 .env
+accounts/*.env
+!accounts/_template.env
 *.key
 **/session.key
 
 # 运行产物与缓存
 assets/
 logs/
+tmp/
 attachments/
 inbox/
-state/history.json
-state/wx_session.json
+articles/*/render/
+articles/*/.preview/
+
+# 本地状态与分账号凭据缓存（绝不入库）
+state/*.json
+state/accounts/
+state/refimages/
+
+# 依赖与构建缓存
 *.log
 __pycache__/
+*.egg-info/
 node_modules/
 .venv/
-
-# 大图与临时
-demos/**/*.png
-/tmp/

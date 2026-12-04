@@ -1,0 +1,16 @@
+{
+  "account": "必填：绑定 accounts/<account>.env 中的账号名（如 geek_cloud）",
+  "title": "在这里填写文章标题（≤24字为佳）",
+  "digest": "在这里填写120字以内核心摘要（公众号与CSDN共用）",
+  "author": "",
+  "cover": "images/cover.png",
+  "tags": [
+    "AI",
+    "开源项目"
+  ],
+  "csdn_category": "必填：该账号下的CSDN分类专栏名",
+  "zhihu_column": "必填：该账号下的知乎收录专栏名",
+  "theme": "auto",
+  "original": true,
+  "sources": []
+}

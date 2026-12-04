@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pubkit": {
+      "command": "python",
+      "args": [
+        "-m",
+        "pubkit"
+      ],
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

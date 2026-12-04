@@ -1,9 +1,12 @@
 {
   "name": "wxmd",
   "version": "0.1.0",
-  "description": "Markdown → 微信公众号 HTML（解析 + 10 套主题 + juice 内联 + 微信修补）",
+  "description": "Markdown → 微信公众号 HTML（解析 + 13 套主题 + juice 内联 + 微信修补）",
   "type": "module",
   "main": "render.mjs",
   "bin": { "wxmd": "render.mjs" },
+  "dependencies": {
+    "jsdom": "^25.0.1"
+  },
   "license": "MIT"
 }

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pubkit"
+version = "0.2.0"
+description = "微信公众号 · CSDN · 知乎 一稿三投本地排版与自动分发工具（MCP + CLI）"
+readme = "../README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.2",
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "pillow>=10.0",
+    "requests>=2.31",
+]
+
+[project.scripts]
+pubkit = "pubkit.__main__:main"
+
+[tool.setuptools.packages.find]
+where = [".."]
+include = ["pubkit*"]

@@ -1,50 +1,53 @@
-# 操作手册
+# 操作手册（一稿三投）
 
-只管工具怎么用。写法见 `WRITING.md`，红线见 `AGENTS.md`。
+只管工具怎么用。写法见 `WRITING.md`，规范与红线见 `AGENTS.md`。
 
-## 一条命令走完
+## 1. 多账号配置（`accounts/<account>.env`）
+
+每套运营矩阵一份独立配置文件，复制 `accounts/_template.env` 为 `accounts/<账号名>.env`（如 `accounts/geek_cloud.env`）：
+- `BROWSERPILOT_ENV`：该套账号专属的 BrowserPilot 环境 ID 或环境名称（独立窗口物理隔离 Cookie），在该窗口内提前扫码登录好对应的公众号、CSDN、知乎；
+- `WX_ACCOUNT` / `CSDN_ACCOUNT` / `ZHIHU_ACCOUNT`：用于同步前防串号强核验（浏览器实际登录身份与 `.env` 不一致会直接拦截）；
+- **注意**：`csdn_category` 与 `zhihu_column` 严禁放 `.env`，必须在每篇文章自己的 `meta.json` 里与 `account` 一起按篇显式填写。
+
+## 2. 文章目录结构
+
+复制 `articles/_template/` 为 `articles/<YYYY-MM-DD-slug>/`：
+
+```text
+articles/<日期-slug>/
+  meta.json    强制必填：account / title / digest / cover / tags / csdn_category / zhihu_column
+  body.md      唯一正文真源（不含一级标题，本地图片统一写 images/xxx.png）
+  images/      封面与正文配图
+  render/      三端编译产物（wechat.html / csdn.md / zhihu.html / zhihu.md）
+  .preview/    三端草稿预览截图与公众号预览二维码
+```
+
+## 3. 命令行与 MCP 常用操作
+
+Windows 下把 `./pubkit/pubkit` 替换为 `pubkit\pubkit.cmd`，参数一致：
 
 ```bash
-python3 scripts/run_article.py articles/<slug>            # 渲染 + 建草稿 + 发预览二维码
-python3 scripts/run_article.py articles/<slug> --publish  # 再加发表；卡验证会把二维码发飞书
-python3 scripts/run_article.py articles/<slug> --render-only
+# 1. 开工体检：盘点全部（或 --account 指定单个）运营账号的登录态与已有专栏
+./pubkit/pubkit status
+./pubkit/pubkit status --account geek_cloud
+
+# 2. 本地离线编译预览（不碰浏览器，顺带校验 meta.json 必填项）
+./pubkit/pubkit render articles/2026-12-04-demo
+
+# 3. 一键同步三端草稿（也可加 --platforms csdn 只推单端）
+./pubkit/pubkit sync articles/2026-12-04-demo
+
+# 4. 人工确认无误后正式发布（不带 --confirm 仅输出待发核对单）
+./pubkit/pubkit publish articles/2026-12-04-demo --expect-title "文章标题" --confirm
 ```
 
-它会依次做：图片转 mmbiz 直链 → wxmd 渲染 → 建/改草稿（同名自动改稿）→ 声明原创 → 发预览二维码 →（可选）发表，卡验证就发验证二维码。
+MCP 会话中直接调用同名工具：`pub_status` → `image_generate` / `diagram_render` → `pub_sync_drafts` →（等人工确认）→ `pub_publish(confirm=True)`。
 
-二维码由建稿流程自己产出，不用另外取：
-
-- `wx_create_draft` / `wx_edit_draft` 返回的 `artifacts.qr` 就是预览二维码路径
-- 发表阶段的验证码用 `wx_qr(kind="verify")` 取
-- 手工取：`python3 scripts/qr_tool.py preview|verify|auto --send`
-
-## 文章目录
-
-```
-articles/<日期-slug>/
-  meta.json    title / digest / theme / font / cover / sources / keywords
-  body.md      正文，不含一级标题，图片写 images/xxx.png
-  images/      配图
-  render/      渲染产物
-```
-
-## 单独执行某一步
-
-| 要什么 | 命令 |
-| --- | --- |
-| 只看渲染 | `python3 scripts/build_article.py articles/<slug>` |
-| 补发预览二维码 | `python3 scripts/send_preview_qr.py` |
-| 发验证二维码 | `python3 scripts/send_verify_qr.py` |
-| 把全文发飞书 | `python3 scripts/feishu_send_md.py articles/<slug>/body.md --full` |
-
-## 故障处理
+## 4. 常见故障处理
 
 | 现象 | 处理 |
 | --- | --- |
-| 建稿中途失败 | `wx_edit_draft` 重跑，或 `wx_create_draft` 带 `resume_from` |
-| 正文粘贴失败 | 多半有弹层；粘贴前会先点「继续插入」 |
-| 原创声明失败 | 弹窗里只填「作者」，别碰赞赏账户 |
-| 预览链接失效 | 链接是一次性的，验证会消耗；改用二维码（`send_preview_qr.py`） |
-| 卡微信验证 | 二维码用 `send_verify_qr.py` 发给用户扫 |
-| 40164 | 出口 IP 不在白名单，加 `42.194.149.138` |
-| 掉登录 | 让用户扫码，停 |
+| 报缺少 `csdn_category` / `zhihu_column` | 先调 `pub_status` 看账号已有专栏，补进该篇 `meta.json` |
+| 某端提示未登录或安全验证 | 工具会自动把对应 BrowserPilot 窗口拉到前台，手动扫码/验证后重跑即可 |
+| 公众号报 `40164` | 本机出口 IP 未加公众号白名单，添加白名单或留空 `WX_APPID` 走纯浏览器模式 |
+| 公众号发表卡扫码验证 | 查看 `.preview/wechat-verify-qr.png` 扫码确认 |

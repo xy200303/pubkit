@@ -1,0 +1,609 @@
+"""pubkit MCP 服务定义：无状态多账号 · 微信公众号 / CSDN / 知乎 一稿三投核心工具集。"""
+from __future__ import annotations
+
+import functools
+import json
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+
+try:
+    from mcp.server.mcpserver import MCPServer as _MCPServer
+
+    _IS_MCP_V2 = True
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as _MCPServer
+
+    _IS_MCP_V2 = False
+
+from . import __version__
+from .adapt import (
+    ArticleValidationError,
+    adapt_for_csdn,
+    adapt_for_wechat,
+    adapt_for_zhihu,
+    load_article,
+    save_article_meta,
+    validate_article,
+)
+from .bp import BPError, BrowserPilot
+from .cache import record_history
+from .env import (
+    AccountConfig,
+    AccountConfigError,
+    list_accounts,
+    load_account,
+    resolve_optional_account,
+)
+from .image import (
+    build_diagram_prompt,
+    build_svg_diagram,
+    download_image,
+    generate_image,
+    poll_task,
+    submit_task,
+)
+from .platforms import csdn as csdn_plat
+from .platforms import wechat as wx_plat
+from .platforms import zhihu as zhihu_plat
+
+ROOT = Path(__file__).resolve().parent.parent
+LOG_DIR = ROOT / "logs"
+CALL_LOG = LOG_DIR / "tool-calls.jsonl"
+ALL_PLATFORMS = ("wechat", "csdn", "zhihu")
+
+mcp = _MCPServer(
+    "pubkit",
+    instructions=(
+        "无状态多账号 · 微信公众号、CSDN、知乎「一稿三投」本地排版与分发服务。\n"
+        "关键约定：\n"
+        "1. 多账号配置存放在 accounts/<account>.env（每套号独立绑定 BROWSERPILOT_ENV 与专属图床/Token 缓存）；\n"
+        "2. 每篇文章存放在 articles/<日期-slug>/，其 meta.json 强制必填三项绑定：account、csdn_category、zhihu_column；\n"
+        "3. 默认先调 pub_sync_drafts 同步三端草稿并核验截图，人工确认后再调 pub_publish(confirm=True) 正式发表。"
+    ),
+)
+
+_bp_pool: dict[tuple[str, str], BrowserPilot] = {}
+
+
+def get_bp(cfg: AccountConfig | None = None) -> BrowserPilot:
+    key = (
+        cfg.get("BROWSERPILOT_URL") if cfg else "",
+        cfg.get("BROWSERPILOT_TOKEN") if cfg else "",
+    )
+    if key not in _bp_pool:
+        _bp_pool[key] = BrowserPilot(cfg=cfg)
+    return _bp_pool[key]
+
+
+def _infer_account_from_out_path(out_path: str, explicit_account: str = "") -> AccountConfig:
+    if explicit_account.strip():
+        return load_account(explicit_account)
+    if out_path:
+        p = Path(out_path)
+        if not p.is_absolute():
+            p = ROOT / p
+        for parent in [p.parent, *p.parents]:
+            meta_file = parent / "meta.json"
+            if meta_file.exists():
+                try:
+                    _, meta, _ = load_article(parent)
+                    if meta.get("account"):
+                        return load_account(str(meta["account"]))
+                except Exception:  # noqa: BLE001
+                    break
+    return resolve_optional_account()
+
+
+def parse_platforms(raw: str | list[str] | None) -> list[str]:
+    if not raw or raw == "all":
+        return list(ALL_PLATFORMS)
+    items = raw if isinstance(raw, list) else [x.strip().lower() for x in str(raw).split(",") if x.strip()]
+    alias = {"wx": "wechat", "mp": "wechat", "weixin": "wechat"}
+    normalized = [alias.get(x, x) for x in items]
+    invalid = [x for x in normalized if x not in ALL_PLATFORMS]
+    if invalid:
+        raise ValueError(f"不支持的平台：{invalid}；可选：{list(ALL_PLATFORMS)}")
+    return list(dict.fromkeys(normalized))
+
+
+def logged(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        t0 = time.time()
+        status, extra = "ok", {}
+        try:
+            res = fn(*args, **kwargs)
+            if isinstance(res, dict) and res.get("ok") is False:
+                status, extra = "error", {"error": str(res.get("error"))[:200]}
+            return res
+        except Exception as e:  # noqa: BLE001
+            status, extra = "exception", {"error": f"{type(e).__name__}: {e}"[:200]}
+            raise
+        finally:
+            try:
+                LOG_DIR.mkdir(parents=True, exist_ok=True)
+                brief = {
+                    k: (str(v)[:60] + "…") if len(str(v)) > 60 else v
+                    for k, v in list(kwargs.items())[:6]
+                }
+                with CALL_LOG.open("a", encoding="utf-8") as f:
+                    f.write(
+                        json.dumps(
+                            {
+                                "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "tool": fn.__name__,
+                                "ms": int((time.time() - t0) * 1000),
+                                "status": status,
+                                "args": brief,
+                                **extra,
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+
+    return wrapper
+
+
+HINTS = [
+    ("缺少强制必填字段 account", "在文章 meta.json 中填写 account，对应 accounts/<account>.env"),
+    ("找不到账号配置文件", "将 accounts/_template.env 复制为 accounts/<account>.env 并填入该账号配置"),
+    ("防串号拦截", "当前 BrowserPilot 窗口登录的账号与该文章绑定的 .env 不一致，请切换环境或登录正确账号"),
+    ("缺少强制必填字段 csdn_category", "在文章 meta.json 中填写 csdn_category（可先调 pub_status 查看该号已有 CSDN 分类专栏）"),
+    ("缺少强制必填字段 zhihu_column", "在文章 meta.json 中填写 zhihu_column（可先调 pub_status 查看该号已有知乎专栏）"),
+    ("未登录", "在对应 BrowserPilot 环境窗口扫码登录该平台后重试，严禁尝试自动账密登录"),
+    ("安全验证", "在已唤起的 BrowserPilot 窗口手动完成安全验证后重试"),
+    ("40164", "本机出口 IP 不在公众号白名单：去公众号后台 → 设置与开发 → 基本配置 添加本机出口 IP"),
+    ("IMAGE_API_KEY", "在对应 accounts/<account>.env 或环境变量填入 IMAGE_API_KEY"),
+]
+
+
+def _err(e: Exception, step: str = "") -> dict[str, Any]:
+    msg = str(e)
+    hint = next((h for k, h in HINTS if k in msg), "")
+    out: dict[str, Any] = {"ok": False, "error": msg, "type": type(e).__name__}
+    if step:
+        out["step"] = step
+    if hint:
+        out["hint"] = hint
+    return out
+
+
+# ------------------------------------------------------------------ 1. 多账号状态与专栏盘点
+@mcp.tool()
+@logged
+def pub_status(account: str = "", platforms: str = "wechat,csdn,zhihu") -> dict[str, Any]:
+    """体检多账号环境连接、三平台登录态与防串号校验，并返回各账号下已有的 CSDN 分类专栏与知乎专栏列表。
+
+    - 传 account='<id>' 检查单个账号配置（accounts/<id>.env）；
+    - 留空 account 时自动扫描并汇总 accounts/*.env 下全部已配置运营账号。
+    """
+    try:
+        targets = parse_platforms(platforms)
+        base_bp = get_bp()
+        envs = base_bp.call("env_list").get("envs", [])
+    except Exception as e:  # noqa: BLE001
+        return {
+            "ok": False,
+            "browserpilot": "down",
+            "error": str(e),
+            "hint": "请先启动 BrowserPilot 并在设置中开启 MCP",
+        }
+
+    try:
+        target_accts = [account.strip()] if account.strip() else list_accounts()
+        if not target_accts:
+            return {
+                "ok": False,
+                "version": __version__,
+                "configured_accounts": [],
+                "available_envs": [{"id": e.get("id"), "name": e.get("name"), "open": e.get("windowOpen")} for e in envs],
+                "error": "accounts/ 目录下尚未配置任何账号文件",
+                "hint": "请将 accounts/_template.env 复制为 accounts/<账号名>.env 并填入 BROWSERPILOT_ENV 与三端账号",
+            }
+
+        checkers = {
+            "wechat": wx_plat.check_status,
+            "csdn": csdn_plat.check_status,
+            "zhihu": zhihu_plat.check_status,
+        }
+        accounts_report: dict[str, Any] = {}
+        for acct_id in target_accts:
+            cfg = load_account(acct_id)
+            bp = get_bp(cfg)
+            plat_res = {p: checkers[p](bp, cfg) for p in targets}
+            accounts_report[acct_id] = {
+                "ok": all(plat_res[p].get("ok") for p in targets),
+                "browserpilot_env": cfg.bp_env_for(),
+                "platforms": plat_res,
+            }
+
+        return {
+            "ok": all(v.get("ok") for v in accounts_report.values()),
+            "version": __version__,
+            "configured_accounts": list_accounts(),
+            "available_envs": [{"id": e.get("id"), "name": e.get("name"), "open": e.get("windowOpen")} for e in envs],
+            "accounts": accounts_report,
+        }
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="pub_status")
+
+
+# ------------------------------------------------------------------ 2. 本地离线三端编译预览
+@mcp.tool()
+@logged
+def md_render(
+    article_dir: str = "",
+    markdown: str = "",
+    theme: str = "auto",
+    primary_color: str = "#0F4C81",
+    font: str = "",
+    account: str = "",
+) -> dict[str, Any]:
+    """离线编译三端排版产物（不打开浏览器、不传图床）：产出公众号内联 HTML、CSDN GFM Markdown、知乎原生公式/表格 HTML。
+
+    传 article_dir='articles/<slug>' 时会顺带执行完整 meta.json 校验（含 account / csdn_category / zhihu_column）。
+    """
+    try:
+        acct_cfg: AccountConfig | None = None
+        if article_dir:
+            d, meta, body, acct_cfg = validate_article(article_dir, platforms=list(ALL_PLATFORMS))
+            theme = meta.get("theme", theme)
+            primary_color = meta.get("primary_color", primary_color)
+            font = meta.get("font", font)
+            render_dir = d / "render"
+        else:
+            if not markdown.strip():
+                return {"ok": False, "error": "article_dir 与 markdown 至少提供一个"}
+            if account.strip():
+                acct_cfg = load_account(account)
+            body = markdown
+            render_dir = ROOT / "assets" / "preview"
+
+        render_dir.mkdir(parents=True, exist_ok=True)
+        wx_res = adapt_for_wechat(body, theme=theme, primary_color=primary_color, font=font, account=acct_cfg)
+        csdn_res = adapt_for_csdn(body)
+        zh_res = adapt_for_zhihu(body)
+
+        wx_path = render_dir / "wechat.html"
+        csdn_path = render_dir / "csdn.md"
+        zh_html_path = render_dir / "zhihu.html"
+        zh_md_path = render_dir / "zhihu.md"
+
+        wx_path.write_text(wx_res["html"], encoding="utf-8")
+        csdn_path.write_text(csdn_res["markdown"], encoding="utf-8")
+        zh_html_path.write_text(zh_res["html"], encoding="utf-8")
+        zh_md_path.write_text(zh_res["markdown"], encoding="utf-8")
+
+        return {
+            "ok": True,
+            "account": acct_cfg.account_id if acct_cfg else "",
+            "wechat_html": str(wx_path),
+            "csdn_md": str(csdn_path),
+            "zhihu_html": str(zh_html_path),
+            "zhihu_md": str(zh_md_path),
+            "wechat_theme": wx_res["theme"],
+            "styled_nodes": wx_res["html"].count("style="),
+        }
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="md_render")
+
+
+# ------------------------------------------------------------------ 3. 生图、下载图与流程图
+@mcp.tool()
+@logged
+def image_generate(
+    prompt: str,
+    aspect_ratio: str = "21:9",
+    resolution: str = "2K",
+    reference: str = "",
+    out_path: str = "",
+    account: str = "",
+    wait: bool = True,
+) -> dict[str, Any]:
+    """AI 生成文章封面（推荐 21:9，同步 CSDN/知乎时自动居中适配 16:9）或配图。out_path 在文章目录内时自动读取该文章绑定的 account。"""
+    try:
+        cfg = _infer_account_from_out_path(out_path, explicit_account=account)
+        if not wait:
+            return submit_task(prompt, aspect_ratio=aspect_ratio, resolution=resolution, ref=reference, account=cfg)
+        return generate_image(
+            prompt,
+            aspect_ratio=aspect_ratio,
+            resolution=resolution,
+            ref=reference,
+            out_path=out_path,
+            account=cfg,
+        )
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="image_generate")
+
+
+@mcp.tool()
+@logged
+def image_task(task_id: str, out_path: str = "", account: str = "", timeout: int = 120) -> dict[str, Any]:
+    """轮询异步生图任务（配合 image_generate 的 wait=False）。"""
+    try:
+        cfg = _infer_account_from_out_path(out_path, explicit_account=account)
+        return poll_task(task_id, timeout=timeout, out_path=out_path, account=cfg)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="image_task")
+
+
+@mcp.tool()
+@logged
+def image_download(url: str, out_path: str = "") -> dict[str, Any]:
+    """下载公开论文原图或官方博客配图到本地（out_path 可传 articles/<slug>/images/fig1.png）。"""
+    try:
+        return download_image(url, out_path=out_path)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="image_download")
+
+
+@mcp.tool()
+@logged
+def diagram_render(
+    nodes: list[dict],
+    edges: list[dict] | None = None,
+    direction: str = "LR",
+    style: str = "hand",
+    title: str = "",
+    aspect_ratio: str = "16:9",
+    resolution: str = "2K",
+    out_path: str = "",
+    account: str = "",
+    engine: str = "ai",
+) -> dict[str, Any]:
+    """生成架构图 / 流程图（默认 AI 生成清晰信息图；engine='svg' 时走纯本地矢量图兜底）。"""
+    try:
+        if not nodes:
+            return {"ok": False, "error": "nodes 至少包含一个节点"}
+        if engine == "svg":
+            svg = build_svg_diagram(nodes, edges or [], direction=direction)
+            dest = Path(out_path) if out_path else (ROOT / "assets" / f"diagram-{int(time.time())}.svg")
+            if not dest.is_absolute():
+                dest = ROOT / dest
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(svg, encoding="utf-8")
+            return {"ok": True, "engine": "svg", "path": str(dest)}
+        cfg = _infer_account_from_out_path(out_path, explicit_account=account)
+        prompt = build_diagram_prompt(nodes, edges or [], direction=direction, style=style, title=title)
+        res = generate_image(prompt, aspect_ratio=aspect_ratio, resolution=resolution, out_path=out_path, account=cfg)
+        res["prompt"] = prompt
+        return res
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="diagram_render")
+
+
+# ------------------------------------------------------------------ 4. 无状态绑号：一稿三投草稿同步与受控发布
+@mcp.tool()
+@logged
+def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> dict[str, Any]:
+    """核心工具：读取文章 meta.json 绑定的 account，一键同步到该账号矩阵的微信公众号、CSDN、知乎草稿箱。
+
+    - 前置硬校验 meta.json 的 account（对应 accounts/<account>.env）、csdn_category 与 zhihu_column；
+    - 同步前校验对应 BrowserPilot 窗口登录身份一致，严防跨账号串发；
+    - 按 account + platform 双重隔离缓存图床直链，原地幂等更新草稿并保存预览截图。
+    """
+    t0 = time.time()
+    try:
+        targets = parse_platforms(platforms)
+        d, meta, body, cfg = validate_article(article_dir, platforms=targets)
+        assert cfg is not None
+        bp = get_bp(cfg)
+    except (ArticleValidationError, AccountConfigError, ValueError, BPError) as e:
+        return _err(e, step="preflight")
+
+    runners = {
+        "wechat": wx_plat.sync_draft,
+        "csdn": csdn_plat.sync_draft,
+        "zhihu": zhihu_plat.sync_draft,
+    }
+
+    meta.setdefault("platforms", {})
+    results: dict[str, Any] = {}
+    wx_style: dict[str, Any] = {}
+
+    for plat in targets:
+        try:
+            res = runners[plat](bp, cfg, d, meta, body)
+            results[plat] = res
+            meta["platforms"][plat] = {
+                "account": cfg.account_id,
+                "draft_id": res.get("draft_id"),
+                "edit_url": res.get("edit_url") or res.get("preview_url") or "",
+                "screenshot": res.get("screenshot") or "",
+                "preview_qr": res.get("preview_qr") or "",
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            if plat == "wechat" and res.get("style"):
+                wx_style = res["style"]
+            save_article_meta(d, meta)
+        except Exception as e:  # noqa: BLE001
+            results[plat] = _err(e, step=f"sync:{plat}")
+
+    all_ok = all(results[p].get("ok") for p in targets)
+    if any(results[p].get("ok") for p in targets):
+        record_history(
+            account=cfg,
+            title=meta["title"],
+            platforms_result={p: {"ok": results[p].get("ok"), "draft_id": results[p].get("draft_id")} for p in targets},
+            source_urls=meta.get("sources") or [],
+            style=wx_style,
+        )
+
+    return {
+        "ok": all_ok,
+        "account": cfg.account_id,
+        "browserpilot_env": cfg.bp_env_for(),
+        "title": meta["title"],
+        "article_dir": str(d),
+        "csdn_category": meta.get("csdn_category", ""),
+        "zhihu_column": meta.get("zhihu_column", ""),
+        "results": results,
+        "seconds": round(time.time() - t0, 1),
+    }
+
+
+@mcp.tool()
+@logged
+def pub_publish(
+    article_dir: str,
+    expect_title: str,
+    platforms: str = "wechat,csdn,zhihu",
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """正式发表已同步的三端草稿（不可逆，必须在人工确认后调用）。
+
+    - 默认 confirm=False 只返回待发表核对单（含绑定账号、专栏与草稿 ID），不会真正点发布；
+    - 传 confirm=True 且 expect_title 精确一致时，校验目标账号登录无误后逐平台发表。
+    """
+    try:
+        targets = parse_platforms(platforms)
+        d, meta, _, cfg = validate_article(article_dir, platforms=targets)
+        assert cfg is not None
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="publish-preflight")
+
+    real_title = meta["title"].strip()
+    if real_title != expect_title.strip():
+        return {
+            "ok": False,
+            "error": f"expect_title 与 meta.json 标题不一致：《{expect_title}》≠《{real_title}》",
+        }
+
+    plat_records = meta.get("platforms") or {}
+    if not confirm:
+        return {
+            "ok": True,
+            "mode": "dry_run_preview",
+            "note": "当前为预检模式（confirm=False），尚未发表。人工确认账号与专栏无误后传 confirm=True 正式发布。",
+            "account": cfg.account_id,
+            "browserpilot_env": cfg.bp_env_for(),
+            "title": real_title,
+            "targets": {
+                p: {
+                    "draft_id": (plat_records.get(p) or {}).get("draft_id"),
+                    "column_or_category": (
+                        meta.get("csdn_category")
+                        if p == "csdn"
+                        else (meta.get("zhihu_column") if p == "zhihu" else "公众号")
+                    ),
+                }
+                for p in targets
+            },
+        }
+
+    try:
+        bp = get_bp(cfg)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="browserpilot")
+
+    publishers = {
+        "wechat": wx_plat.publish_draft,
+        "csdn": csdn_plat.publish_draft,
+        "zhihu": zhihu_plat.publish_draft,
+    }
+
+    results: dict[str, Any] = {}
+    meta.setdefault("platforms", {})
+    for plat in targets:
+        try:
+            res = publishers[plat](bp, cfg, d, meta, real_title)
+            results[plat] = res
+            if res.get("ok"):
+                meta["platforms"].setdefault(plat, {}).update(
+                    {
+                        "account": cfg.account_id,
+                        "published": True,
+                        "published_url": res.get("url") or "",
+                        "published_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    }
+                )
+                save_article_meta(d, meta)
+        except Exception as e:  # noqa: BLE001
+            results[plat] = _err(e, step=f"publish:{plat}")
+
+    return {
+        "ok": all(results[p].get("ok") for p in targets),
+        "account": cfg.account_id,
+        "title": real_title,
+        "results": results,
+    }
+
+
+# ------------------------------------------------------------------ 5. 公众号辅助工具（强制显式传 account）
+@mcp.tool()
+@logged
+def wx_list_drafts(account: str, limit: int = 20) -> dict[str, Any]:
+    """列出指定运营账号（account）下的微信公众号草稿箱。"""
+    try:
+        cfg = load_account(account)
+        wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
+        wb.verify_account_match()
+        drafts = wb.list_drafts(limit)
+        return {"ok": True, "account": cfg.account_id, "count": len(drafts), "drafts": drafts}
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="wx_list_drafts")
+
+
+@mcp.tool()
+@logged
+def wx_delete_drafts(account: str, appmsgids: list[int]) -> dict[str, Any]:
+    """按 appmsgid 批量删除指定运营账号（account）下的微信公众号草稿。"""
+    try:
+        cfg = load_account(account)
+        wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
+        wb.verify_account_match()
+        res = wb.delete_drafts(appmsgids)
+        deleted = [r for r in res if r.get("ret") in (0, None)]
+        return {"ok": len(deleted) == len(res), "account": cfg.account_id, "deleted": len(deleted), "results": res}
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="wx_delete_drafts")
+
+
+@mcp.tool()
+@logged
+def wx_preview_qr(account: str, kind: str = "auto", out_dir: str = "") -> dict[str, Any]:
+    """获取指定运营账号（account）公众号当前草稿的预览二维码（preview）或发表扫码验证二维码（verify）。"""
+    try:
+        cfg = load_account(account)
+        wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
+        wb.verify_account_match()
+        dest = Path(out_dir) if out_dir else (ROOT / "assets" / "qr" / cfg.account_id)
+        qr_path, decoded = wb.capture_qr(dest, kind=kind)
+        if not qr_path:
+            return {"ok": False, "account": cfg.account_id, "error": f"未找到 {kind} 二维码"}
+        return {"ok": True, "account": cfg.account_id, "kind": kind, "path": qr_path, "preview_url": decoded}
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="wx_preview_qr")
+
+
+# ------------------------------------------------------------------ 可选 HTTP 服务兼容
+def create_http_app() -> FastAPI:
+    mcp_http_app = mcp.streamable_http_app(stateless_http=True) if _IS_MCP_V2 else mcp.streamable_http_app()
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI):
+        if getattr(mcp, "session_manager", None) is not None:
+            async with mcp.session_manager.run():
+                yield
+        else:
+            yield
+
+    http_app = FastAPI(title="pubkit", version=__version__, lifespan=_lifespan)
+
+    @http_app.get("/healthz")
+    def healthz():
+        return {"ok": True, "service": "pubkit", "version": __version__, "accounts": list_accounts()}
+
+    http_app.mount("/", mcp_http_app)
+    return http_app
+
+
+app = create_http_app
