@@ -384,6 +384,39 @@ def wx_publish_browser(account: str, title: str) -> dict[str, Any]:
 
 @mcp.tool()
 @logged
+def csdn_past_articles(account: str, exclude: str = "", limit: int = 4, links: bool = True) -> dict[str, Any]:
+    """取 CSDN 博客已发表的文章列表，用于文末往期推荐（只含 CSDN 自己的文章）。
+
+    两个平台的往期推荐必须各用各的：公众号内链在 CSDN 点不开，CSDN 链接在公众号也点不动。
+    """
+    try:
+        cfg = load_account(account)
+        bp = BrowserPilot(cfg)
+        env_id = bp.resolve_env(cfg.bp_env_for("csdn"))["id"]
+        user = (cfg.get("CSDN_ACCOUNT") or "").strip()
+        if not user:
+            raise ValueError("accounts/<id>.env 里没有填 CSDN_ACCOUNT")
+        tab = bp.ensure_tab(env_id, f"blog.csdn.net/{user}", f"https://blog.csdn.net/{user}")
+        js = (
+            "(()=>{const q='a[href*=\"/article/details/\"]';"
+            "const as=[...document.querySelectorAll(q)]"
+            ".map(a=>({title:(a.innerText||'').trim().split(String.fromCharCode(10))[0],link:a.href}))"
+            ".filter(x=>x.title&&x.link.indexOf('/m0_')>0);"
+            "return JSON.stringify({list:as})})()"
+        )
+        data = bp.js_json(tab, js) or {}
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="csdn_past_articles")
+
+    rows = [x for x in (data.get("list") or []) if x["title"] != exclude.strip()][:limit]
+    markdown = "\n".join(
+        f"- [{x['title']}]({x['link']})" if links else f"- {x['title']}" for x in rows
+    )
+    return {"ok": True, "count": len(rows), "markdown": "**往期推荐**\n\n" + markdown, "items": rows}
+
+
+@mcp.tool()
+@logged
 def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: bool = True) -> dict[str, Any]:
     """只读公众号后台「发表记录」生成文末往期推荐（完全不读本地目录与本地历史；exclude 填需排除的文章标题）。"""
     try:

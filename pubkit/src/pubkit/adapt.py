@@ -182,6 +182,25 @@ def resolve_article_custom_css(article_dir: Path, meta: dict[str, Any]) -> tuple
     return "", ""
 
 
+
+PLATFORM_BLOCK_RE = re.compile(
+    r"<!--\s*platform:(wechat|csdn|zhihu)\s*-->([\s\S]*?)<!--\s*/platform\s*-->",
+    re.IGNORECASE,
+)
+
+
+def strip_foreign_blocks(markdown: str, platform: str) -> str:
+    """只保留指定平台的内容块，其它平台块整段删掉。
+
+    用法：在 body.md 里写
+        <!-- platform:wechat --> …往期推荐… <!-- /platform -->
+        <!-- platform:csdn -->   …往期推荐… <!-- /platform -->
+    这样同一份原文可以给两个平台各自不同的结尾，不用维护两份 body。
+    """
+    def repl(m: re.Match[str]) -> str:
+        return m.group(2) if m.group(1).lower() == platform else ""
+    return PLATFORM_BLOCK_RE.sub(repl, markdown)
+
 def adapt_for_wechat(
     markdown: str,
     image_map: dict[str, str] | None = None,
@@ -193,7 +212,7 @@ def adapt_for_wechat(
     custom_css: str = "",
     custom_theme_name: str = "",
 ) -> dict[str, Any]:
-    md = replace_image_urls(markdown, image_map or {})
+    md = replace_image_urls(strip_foreign_blocks(markdown, "wechat"), image_map or {})
 
     if not custom_css and theme in ("", "auto"):
         theme, primary_color = pick_wechat_style(account)
@@ -221,6 +240,7 @@ def adapt_for_wechat(
 # 2. CSDN 适配（仅替换图床链接，原样保留原文全部换行与格式）
 # ==============================================================================
 def adapt_for_csdn(markdown: str, image_map: dict[str, str] | None = None) -> dict[str, Any]:
+    markdown = strip_foreign_blocks(markdown, "csdn")
     md = replace_image_urls(markdown, image_map or {})
     return {"markdown": md}
 
@@ -229,6 +249,7 @@ def adapt_for_csdn(markdown: str, image_map: dict[str, str] | None = None) -> di
 # 3. 知乎专栏适配（仅替换图床链接，原样委托 @wenyan-md/core getContentForZhihu）
 # ==============================================================================
 def adapt_for_zhihu(markdown: str, image_map: dict[str, str] | None = None) -> dict[str, Any]:
+    markdown = strip_foreign_blocks(markdown, "zhihu")
     md = replace_image_urls(markdown, image_map or {})
     html = render_zhihu_wenyan(md)
     return {
