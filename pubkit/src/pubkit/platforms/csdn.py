@@ -227,6 +227,22 @@ class CSDNBrowser:
         set_cached_image(self.cfg, "csdn", path, clean_url)
         return clean_url
 
+    def set_title(self, title: str) -> str:
+        """只改标题并校验，不用重贴正文。"""
+        title_sel = 'input.article-bar__title, input[placeholder*="文章标题"]'
+        clean_t = title[:100].strip()
+        got = self.bp.js_json(
+            self.tab,
+            "(()=>{const inp=document.querySelector(%s);if(!inp)return JSON.stringify('');"
+            "inp.focus();const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
+            "setter.call(inp,%s);inp.dispatchEvent(new Event('input',{bubbles:true}));"
+            "inp.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify(inp.value||'')})()"
+            % (json.dumps(title_sel), json.dumps(clean_t, ensure_ascii=False)),
+        ) or ""
+        if str(got).strip() != clean_t:
+            raise CSDNError(f"CSDN 标题写入校验失败：{got!r}")
+        return str(got)
+
     def set_title_and_markdown(self, title: str, markdown: str) -> dict[str, Any]:
         title_sel = 'input.article-bar__title, input[placeholder*="文章标题"]'
         clean_t = title[:100].strip()
@@ -566,11 +582,15 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     }
 
 
-def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str) -> dict[str, Any]:
+def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str, body: str = "") -> dict[str, Any]:
     prev = ((meta.get("platforms") or {}).get("csdn") or {})
     article_id = str(prev.get("draft_id") or "")
     if not article_id:
-        raise CSDNError("meta.json 未记录 CSDN draft_id，请先运行 pub_sync_drafts 建立并核验草稿")
+        # 没有草稿就直接建一份，别让用户在 sync 和 publish 之间来回跑
+        synced = sync_draft(bp, cfg, article_dir, meta, body)
+        article_id = str(synced.get("draft_id") or "")
+        if not article_id:
+            raise CSDNError("自动建稿失败：没有拿到 CSDN articleId")
 
     cb = CSDNBrowser(bp, cfg)
     cb.open_editor(article_id=article_id)
@@ -583,7 +603,19 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
         or ""
     ).strip()
     if got_title != expect_title[:100].strip():
-        raise CSDNError(f"CSDN 标题不匹配，拒绝发布：当前《{got_title}》≠ 期望《{expect_title}》")
+        # 常见场景：改完标题先跑了 publish、没重跑 sync。这里自愈一次：
+        # 把编辑器标题改过来并保存草稿，再复核，避免用户在两工具间来回跑。
+        cb.set_title(expect_title[:100].strip())
+        cb.save_quick_draft()
+        got_title = (
+            cb.bp.js_json(
+                cb.tab,
+                "(()=>JSON.stringify(document.querySelector('input.article-bar__title,input[placeholder*=\"文章标题\"]')?.value||''))()",
+            )
+            or ""
+        ).strip()
+        if got_title != expect_title[:100].strip():
+            raise CSDNError(f"CSDN 标题不匹配，拒绝发布：当前《{got_title}》≠ 期望《{expect_title}》")
 
     cover_rel = str(meta.get("cover") or "").strip()
     cover_path = ((article_dir / cover_rel) if not Path(cover_rel).is_absolute() else Path(cover_rel)) if cover_rel else None
@@ -627,7 +659,10 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
             "reason": "CSDN 发布触发安全验证，已在浏览器唤起窗口，请手动完成验证后重试",
         }
 
-    direct_link = (outcome.get("link") or "").strip() if isinstance(outcome, dict) else ""
+    raw_link = (outcome.get("link") or "").strip() if isinstance(outcome, dict) else ""
     acct = acct_before or cb.current_username()
+    # 发布完成页常常挂着「推荐阅读」等其它文章链接，不能见到第一个就当自己的。
+    # 只接受包含当前 article_id 的链接，否则按 article_id 自己拼。
+    direct_link = raw_link if (raw_link and article_id and article_id in raw_link) else ""
     post_url = direct_link or (f"https://blog.csdn.net/{acct}/article/details/{article_id}" if acct else cb.current_url())
     return {"ok": True, "platform": "csdn", "state": "published", "article_id": article_id, "url": post_url}

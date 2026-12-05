@@ -832,7 +832,11 @@ def _run_publish_pipeline(
     meta.setdefault("platforms", {})
     for plat in targets:
         try:
-            res = publishers[plat](bp, cfg, d, meta, real_title)
+            res = (
+                publishers[plat](bp, cfg, d, meta, real_title, body)
+                if plat == "csdn"
+                else publishers[plat](bp, cfg, d, meta, real_title)
+            )
             if plat == "wechat" and res.get("code") == 48001:
                 try:
                     wx_bp = bp or get_bp(cfg)
