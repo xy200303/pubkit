@@ -447,7 +447,9 @@ def sync_draft(
             theme=meta.get("theme", "auto"),
             primary_color=meta.get("primary_color", "#0F4C81"),
             font=meta.get("font", ""),
-            footnote=True,
+            # 公众号正文不生成文末引用脚注：往期推荐等内链要保持可点，
+            # 转成脚注反而在文末吐出一串裸链接。
+            footnote=False,
             account=cfg,
             custom_css=custom_css,
             custom_theme_name=custom_name,

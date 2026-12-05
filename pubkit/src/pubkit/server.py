@@ -427,6 +427,14 @@ def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: boo
         return _err(e, step="past_articles")
 
     excl_title = exclude.strip()
+    # 微信列表会把超长标题截断，于是同一篇会同时出现「完整标题」和「它的前缀」。
+    # 先把被截断的前缀去掉，避免往期推荐里出现两条几乎一样的条目。
+    titles = [(x.get("title") or "").strip() for x in items]
+    items = [
+        x for x in items
+        if not any(o != (x.get("title") or "").strip() and o.startswith((x.get("title") or "").strip())
+                   and len(o) > len((x.get("title") or "").strip()) for o in titles)
+    ]
     rows = [x for x in items if (x.get("title") or "").strip() != excl_title][: max(1, int(limit))]
     markdown = "\n".join(
         f"- [{x['title']}]({x.get('link','')})" if (links and x.get("link")) else f"- {x['title']}" for x in rows
