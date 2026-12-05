@@ -1,9 +1,9 @@
 """一源三端核心适配器（adapt.py）：
 
-将同一份 articles/<slug>/body.md + meta.json 编译为三端最优格式：
-  1. 微信公众号（wechat）：剥离首行 H1 → 替换 mmbiz 图床直链 → @wenyan-md/cli 原生编译内联 CSS HTML；
-  2. CSDN（csdn）：强制校验 csdn_category 必填 → 剥离首行 H1 → 替换 csdnimg 图床直链 → 原生 GFM Markdown；
-  3. 知乎专栏（zhihu）：强制校验 zhihu_column 必填 → 剥离首行 H1 → 替换 zhimg 图床直链 → @wenyan-md/core 语法树转换为知乎原生公式/表格/二级标题 HTML。
+原则：原文是什么，输出就是什么——除将本地相对图片路径替换为目标平台图床 URL 外，不做任何 strip、删标题或中间格式兼容改写：
+  1. 微信公众号（wechat）：替换 mmbiz 图床直链 → 原样交由 @wenyan-md/cli 编译内联 CSS HTML；
+  2. CSDN（csdn）：替换 csdnimg 图床直链 → 原样保留 body.md 原始 Markdown；
+  3. 知乎专栏（zhihu）：替换 zhimg 图床直链 → 原样交由 @wenyan-md/core (getContentForZhihu) 编译 HTML。
 """
 from __future__ import annotations
 
@@ -118,11 +118,6 @@ def validate_article(
     return d, meta, body, acct_cfg
 
 
-def strip_leading_h1(markdown: str) -> str:
-    """三端编辑器均有独立标题栏，剥离正文首行一级标题防止重复。"""
-    return re.sub(r"\A\s*#\s+[^\n]*\n*", "", markdown).lstrip("\n")
-
-
 def _transform_outside_fences(markdown: str, fn) -> str:
     parts = FENCE_SPLIT_RE.split(markdown)
     out: list[str] = []
@@ -198,8 +193,7 @@ def adapt_for_wechat(
     custom_css: str = "",
     custom_theme_name: str = "",
 ) -> dict[str, Any]:
-    md = strip_leading_h1(markdown)
-    md = replace_image_urls(md, image_map or {})
+    md = replace_image_urls(markdown, image_map or {})
 
     if not custom_css and theme in ("", "auto"):
         theme, primary_color = pick_wechat_style(account)
@@ -224,24 +218,20 @@ def adapt_for_wechat(
 
 
 # ==============================================================================
-# 2. CSDN 适配（原生双栏 Markdown 编辑器）
+# 2. CSDN 适配（仅替换图床链接，原样保留原文全部换行与格式）
 # ==============================================================================
 def adapt_for_csdn(markdown: str, image_map: dict[str, str] | None = None) -> dict[str, Any]:
-    md = strip_leading_h1(markdown)
-    md = replace_image_urls(md, image_map or {})
-    return {"markdown": md.strip() + "\n"}
+    md = replace_image_urls(markdown, image_map or {})
+    return {"markdown": md}
 
 
 # ==============================================================================
-# 3. 知乎专栏适配（委托 @wenyan-md/core 语法树 + getContentForZhihu 转换）
+# 3. 知乎专栏适配（仅替换图床链接，原样委托 @wenyan-md/core getContentForZhihu）
 # ==============================================================================
 def adapt_for_zhihu(markdown: str, image_map: dict[str, str] | None = None) -> dict[str, Any]:
-    """将 Markdown 委托 @wenyan-md/core 转换为知乎专栏原生可识别的清洁语义 HTML。"""
-    md = strip_leading_h1(markdown)
-    md = replace_image_urls(md, image_map or {})
-    clean_md = md.strip() + "\n"
-    html = render_zhihu_wenyan(clean_md)
+    md = replace_image_urls(markdown, image_map or {})
+    html = render_zhihu_wenyan(md)
     return {
         "html": html,
-        "markdown": clean_md,
+        "markdown": md,
     }

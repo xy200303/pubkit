@@ -207,91 +207,14 @@ const md = fs.readFileSync(process.argv[1], 'utf-8');
 const core = await createWenyanCore({ isConvertMathJax: true, isWechat: false });
 const rawHtml = await core.renderMarkdown(md, true);
 const dom = new JSDOM(`<body><div id="wenyan">${rawHtml}</div></body>`);
-const doc = dom.window.document;
-const root = doc.querySelector('#wenyan');
-
+const root = dom.window.document.querySelector('#wenyan');
 getContentForZhihu(root);
-
-// 1. 补齐知乎原生公式节点属性（eeimg="1" + www.zhihu.com/equation?tex=...）并区分行内/块级容器
-root.querySelectorAll('img[data-eeimg]').forEach((img) => {
-  const tex = (img.getAttribute('alt') || '').trim();
-  img.removeAttribute('data-eeimg');
-  img.removeAttribute('style');
-  img.setAttribute('eeimg', '1');
-  img.setAttribute('src', 'https://www.zhihu.com/equation?tex=' + encodeURIComponent(tex));
-  img.setAttribute('alt', tex);
-  img.setAttribute('data-formula', tex);
-
-  const parent = img.parentElement;
-  if (parent && parent.classList.contains('inline-equation')) {
-    parent.replaceWith(img);
-  } else if (parent && parent.classList.contains('block-equation')) {
-    const p = doc.createElement('p');
-    p.appendChild(img);
-    parent.replaceWith(p);
-  }
-});
-
-// 2. 知乎专栏仅支持两级标题（h2 / h3），将最高级标题归一为 h2、其余归一为 h3 并拆掉多余内层 span
-const headings = Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'));
-if (headings.length > 0) {
-  const topLevel = Math.min(...headings.map((h) => Number(h.tagName.slice(1))));
-  headings.forEach((h) => {
-    const lvl = Number(h.tagName.slice(1));
-    const targetTag = lvl <= topLevel ? 'h2' : 'h3';
-    const nh = doc.createElement(targetTag);
-    if (h.children.length === 1 && h.firstElementChild.tagName === 'SPAN') {
-      nh.innerHTML = h.firstElementChild.innerHTML;
-    } else {
-      nh.innerHTML = h.innerHTML;
-    }
-    h.replaceWith(nh);
-  });
-}
-
-// 3. 知乎代码块规范：<pre lang="python"><code class="language-python">纯文本代码</code></pre>
-root.querySelectorAll('pre').forEach((pre) => {
-  const code = pre.querySelector('code');
-  if (!code) return;
-  let lang = 'text';
-  code.classList.forEach((cls) => {
-    if (cls.startsWith('language-')) lang = cls.slice('language-'.length) || 'text';
-  });
-  pre.setAttribute('lang', lang);
-  code.className = `language-${lang}`;
-  code.textContent = (code.textContent || '').replace(/\n$/, '');
-});
-
-// 4. 独立图片段落转为知乎标准 <figure><img ...><figcaption>...</figcaption></figure>
-root.querySelectorAll('p').forEach((p) => {
-  if (p.children.length === 1 && p.firstElementChild.tagName === 'IMG') {
-    const img = p.firstElementChild;
-    if (!img.hasAttribute('eeimg') && (p.textContent || '').trim() === '') {
-      const fig = doc.createElement('figure');
-      const cleanImg = doc.createElement('img');
-      cleanImg.setAttribute('src', img.getAttribute('src') || '');
-      cleanImg.setAttribute('data-rawwidth', '1080');
-      fig.appendChild(cleanImg);
-      const capText = (img.getAttribute('alt') || '').trim();
-      if (capText) {
-        const cap = doc.createElement('figcaption');
-        cap.textContent = capText;
-        fig.appendChild(cap);
-      }
-      p.replaceWith(fig);
-    }
-  }
-});
-
-const compact = root.innerHTML
-  .replace(/>\s+(?=<(?:thead|tbody|tr|th|td|\/thead|\/tbody|\/tr|\/table)\b)/g, '>')
-  .trim();
-process.stdout.write(compact);
+process.stdout.write(root.innerHTML);
 """
 
 
 def render_zhihu_wenyan(markdown: str) -> str:
-    """调用 @wenyan-md/core 语法树与 getContentForZhihu 生成知乎专栏清洁 HTML。"""
+    """原样调用 @wenyan-md/core 的 createWenyanCore + getContentForZhihu，不做任何二次 DOM/空白改写。"""
     node_bin = shutil.which("node")
     if not node_bin:
         raise RenderError("未安装 Node.js，无法调用 @wenyan-md/core 渲染知乎 HTML")
@@ -309,7 +232,7 @@ def render_zhihu_wenyan(markdown: str) -> str:
             capture_output=True,
             timeout=120,
         )
-        out = proc.stdout.decode("utf-8", errors="replace").strip()
+        out = proc.stdout.decode("utf-8", errors="replace")
         if proc.returncode != 0:
             err = proc.stderr.decode("utf-8", errors="replace").strip()
             raise RenderError(f"@wenyan-md/core 知乎渲染失败：{(err or out)[-400:]}")

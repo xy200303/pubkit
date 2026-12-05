@@ -97,7 +97,6 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
         (art / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
         body = (
-            "# 大模型推理加速实测\n\n"
             "导语：实测表明两比特量化在长上下文场景可省一半显存，详见 [arXiv 论文](https://arxiv.org/abs/2401.00001) "
             "与 [往期公众号](https://mp.weixin.qq.com/s/abc123)。\n\n"
             "## 核心架构\n\n"
@@ -193,16 +192,21 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             self.assertIn("引用链接", wx["html"])
 
             csdn = adapt_for_csdn(body, image_map={"images/arch.png": "https://i-blog.csdnimg.cn/direct/mock.png"})
-            self.assertFalse(csdn["markdown"].startswith("# "))
+            self.assertEqual(
+                csdn["markdown"],
+                body.replace("images/arch.png", "https://i-blog.csdnimg.cn/direct/mock.png"),
+            )
             self.assertIn("[arXiv 论文](https://arxiv.org/abs/2401.00001)", csdn["markdown"])
 
             zh = adapt_for_zhihu(body, image_map={"images/arch.png": "https://picx.zhimg.com/80/v2-mock_1440w.png"})
             zh_html = zh["html"]
-            self.assertIn("https://www.zhihu.com/equation?tex=", zh_html)
-            self.assertIn('eeimg="1"', zh_html)
-            self.assertIn("<table><thead><tr><th>方案</th>", zh_html)
-            self.assertIn("<h2>核心架构</h2>", zh_html)
-            self.assertIn('<pre lang="python"><code class="language-python">', zh_html)
+            self.assertIn('data-eeimg="true"', zh_html)
+            self.assertIn('alt="O(N^2 d)"', zh_html)
+            self.assertIn("<table>", zh_html)
+            self.assertIn("<th>方案</th>", zh_html)
+            self.assertIn("<h2", zh_html)
+            self.assertIn("核心架构", zh_html)
+            self.assertIn("language-python", zh_html)
 
     def test_render_and_dry_run_publish_with_bound_account(self):
         with tempfile.TemporaryDirectory() as td:

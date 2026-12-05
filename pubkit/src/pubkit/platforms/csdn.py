@@ -247,7 +247,7 @@ class CSDNBrowser:
         if str(got_title).strip() != clean_t:
             raise CSDNError(f"CSDN 标题写入校验失败：{got_title!r}")
 
-        # 清空并注入 Markdown 源码区（先全选 delete 彻底清空旧文防止重入翻倍，再一次性 insertText 写入）
+        # 清空并原样粘贴 Markdown 源码（禁止用 execCommand('insertText')，否则 Chromium 在 pre.editor__inner 中会吞掉换行符；不做任何 strip）
         self.bp.js_json(
             self.tab,
             "(()=>{const el=document.querySelector('pre.editor__inner,[contenteditable=\"true\"].editor__inner');"
@@ -255,9 +255,11 @@ class CSDNBrowser:
             "const s=window.getSelection();const r=document.createRange();"
             "r.selectNodeContents(el);s.removeAllRanges();s.addRange(r);"
             "document.execCommand('delete');"
-            "if((el.innerText||'').trim().length>0){el.textContent='';}"
             "el.focus();"
-            "document.execCommand('insertText',false,%s);"
+            "const dt=new DataTransfer();"
+            "dt.setData('text/plain',%s);"
+            "const ev=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt});"
+            "el.dispatchEvent(ev);"
             "return true})()" % json.dumps(markdown, ensure_ascii=False),
         )
 
