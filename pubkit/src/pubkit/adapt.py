@@ -16,6 +16,13 @@ from .cache import pick_wechat_style
 from .env import AccountConfig, AccountConfigError, load_account
 from .render import render_wechat_html, render_zhihu_wenyan
 
+# 本机绝对路径：Windows 盘符（正反斜杠都算）、macOS /Users/、Linux /home/ 与 /root/。
+# Unix 路径前面不能紧跟字母数字、点、冒号或斜杠，避免把 https://site.com/home/... 这类网址误判成本机路径。
+LOCAL_PATH_RE = re.compile(
+    r"([A-Za-z]:[\\/]Users[\\/]|(?<![\w.:/])/(?:Users|home)/[^/\s]+/|(?<![\w.:/])/root/)"
+)
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+
 IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCE_SPLIT_RE = re.compile(r"(^```[\s\S]*?^```)", re.MULTILINE)
 
@@ -80,9 +87,13 @@ def validate_article(
     if len(body.strip()) < 20:
         raise ArticleValidationError("body.md 内容过短或为空")
 
-    # 检查未脱敏本机绝对路径
-    if re.search(r"([A-Za-z]:\\Users\\|/root/|/home/[a-zA-Z0-9_-]+/)", body):
-        raise ArticleValidationError("body.md 含有本机绝对路径残留，请改为相对路径 images/xxx.png")
+    # 检查未脱敏本机绝对路径（代码块与行内代码里的示例路径不算）
+    prose = INLINE_CODE_RE.sub("", FENCE_SPLIT_RE.sub("", body))
+    hit = LOCAL_PATH_RE.search(prose)
+    if hit:
+        raise ArticleValidationError(
+            f"body.md 含有本机绝对路径残留（{hit.group(0)}），请改为相对路径 images/xxx.png"
+        )
 
     cover_rel = str(meta.get("cover") or "").strip()
     if "wechat" in platforms:
