@@ -266,6 +266,15 @@ class BrowserPilot:
         except BPError:
             pass
 
+    def unlock_env(self, env_id: str) -> None:
+        """任务正常收尾后解除对应 BrowserPilot 环境的防误触遮罩。"""
+        if not env_id:
+            return
+        try:
+            self.call("page_unlock", retry=1, env=env_id)
+        except Exception:  # noqa: BLE001
+            pass
+
     # ---------- 页面执行与等待原语 ----------
     def js(self, tab: str, source: str) -> Any:
         r = self.call("page_script", tabId=tab, source=source)

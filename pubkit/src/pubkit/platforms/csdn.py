@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..adapt import adapt_for_csdn, extract_local_images
+from ..adapt import adapt_for_csdn, extract_local_images, strip_foreign_blocks
 from ..bp import BPError, BrowserPilot
 from ..cache import get_cached_image, set_cached_image
 from ..env import AccountConfig
@@ -545,8 +545,8 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     cb.verify_account_match()
     steps.append(f"editor:{'reopen:' + article_id if article_id else 'new'}")
 
-    # 1. 上传本地配图到 CSDN 图床
-    local_imgs = extract_local_images(body, article_dir)
+    # 1. 上传当前平台实际用到的本地配图到 CSDN 图床（跳过其他平台专属块中的图片）
+    local_imgs = extract_local_images(strip_foreign_blocks(body, "csdn"), article_dir)
     img_map: dict[str, str] = {}
     for raw_src, p in local_imgs.items():
         img_map[raw_src] = cb.upload_inline_image(p)
@@ -587,6 +587,7 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     time.sleep(1.2)
     article_id = cb._extract_article_id() or article_id
     steps.append("draft_saved")
+    bp.unlock_env(cb.env_id)
 
     edit_url = f"{MD_EDITOR_URL}?articleId={article_id}" if article_id else MD_EDITOR_URL
     return {
@@ -685,4 +686,5 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
     # 只接受包含当前 article_id 的链接，否则按 article_id 自己拼。
     direct_link = raw_link if (raw_link and article_id and article_id in raw_link) else ""
     post_url = direct_link or (f"https://blog.csdn.net/{acct}/article/details/{article_id}" if acct else cb.current_url())
+    bp.unlock_env(cb.env_id)
     return {"ok": True, "platform": "csdn", "state": "published", "article_id": article_id, "url": post_url}
