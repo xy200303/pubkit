@@ -140,9 +140,9 @@ def main() -> None:
     p_pub.add_argument("--platforms", default="wechat,csdn,zhihu")
     p_pub.add_argument("--confirm", action="store_true")
 
-    p_past = sub.add_parser("past", help="读取指定公众号后台已发表列表并生成文末「往期推荐」Markdown")
+    p_past = sub.add_parser("past", help="只读指定公众号后台「发表记录」生成文末往期推荐 Markdown")
     p_past.add_argument("--account", required=True)
-    p_past.add_argument("--exclude", default="", help="排除当前标题或文章目录")
+    p_past.add_argument("--exclude", default="", help="排除指定文章标题")
     p_past.add_argument("--limit", type=int, default=4)
     p_past.add_argument("--no-links", action="store_true", help="仅输出纯标题列表，不附带文章链接")
 

@@ -456,14 +456,15 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 self.assertIn("api:added", res2["steps"])
                 self.assertFalse(any("add_material" in c for c in api_calls))
 
-    def test_wx_past_articles_filters_current_article_and_formats_links(self):
+    def test_wx_past_articles_only_reads_published_records(self):
         self.assertFalse((ROOT / "pipeline" / "tools" / "past_articles.py").exists())
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             accts_dir, state_dir = self._setup_accounts(tmp)
-            art = self._make_sample_article(tmp, account="geek_main")
+            # 即使本地 articles/ 存在未发表草稿，wx_past_articles 也绝不读取本地目录，只认公众号后台发表记录
+            self._make_sample_article(tmp, account="geek_main", meta_overrides={"title": "本地未发草稿：绝不应出现"})
             mock_published = [
-                {"title": "大模型推理加速实测", "link": "https://mp.weixin.qq.com/s/curr"},
+                {"title": "当前刚发的标题", "link": "https://mp.weixin.qq.com/s/curr"},
                 {"title": "看得清，才敢下注", "link": "https://mp.weixin.qq.com/s/old1"},
                 {"title": "8 卡算，64 卡搬", "link": "https://mp.weixin.qq.com/s/old2"},
             ]
@@ -473,10 +474,11 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 patch("pubkit.server.get_bp", return_value=object()),
                 patch("pubkit.platforms.wechat_browser.list_published", return_value=mock_published),
             ):
-                res = wx_past_articles(account="geek_main", exclude=str(art), limit=2, links=True)
+                res = wx_past_articles(account="geek_main", exclude="当前刚发的标题", limit=4, links=True)
                 self.assertTrue(res["ok"])
                 self.assertEqual(res["count"], 2)
-                self.assertNotIn("大模型推理加速实测", res["markdown"])
+                self.assertNotIn("本地未发草稿", res["markdown"])
+                self.assertNotIn("当前刚发的标题", res["markdown"])
                 self.assertIn("[看得清，才敢下注](https://mp.weixin.qq.com/s/old1)", res["markdown"])
 
 

@@ -104,6 +104,6 @@
 - 地轴断了：Claude 用 9 天造出反例
 ```
 
-生成方式：调用 MCP 工具 `wx_past_articles(account="<账号名>", exclude="articles/<当前目录>", limit=4)`（或命令行 `./pubkit/pubkit past --account <账号名> --exclude articles/<当前目录> --limit 4`），直接读取公众号后台已发表记录生成往期推荐并自动排除当前这篇。
+生成方式：调用 MCP 工具 `wx_past_articles(account="<账号名>", exclude="<当前标题>", limit=4)`（或命令行 `./pubkit/pubkit past --account <账号名> --exclude "<当前标题>" --limit 4`），只读公众号后台「发表记录」（完全不看本地草稿目录与本地历史）。
 
 规则：只列标题，不加链接（公众号正文外链会被折叠），条数 3–5 条，按时间倒序。

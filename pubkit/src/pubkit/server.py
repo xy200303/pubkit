@@ -336,7 +336,7 @@ def wx_publish_browser(account: str, title: str) -> dict[str, Any]:
 @mcp.tool()
 @logged
 def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: bool = True) -> dict[str, Any]:
-    """取公众号「发表记录」里最近的文章，用于文末往期推荐（只含已发表；exclude 支持填标题或文章目录）。"""
+    """只读公众号后台「发表记录」生成文末往期推荐（完全不读本地目录与本地历史；exclude 填需排除的文章标题）。"""
     try:
         cfg = load_account(account)
         bp = get_bp(cfg)
@@ -345,17 +345,6 @@ def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: boo
         return _err(e, step="past_articles")
 
     excl_title = exclude.strip()
-    if excl_title:
-        cand_dir = Path(excl_title)
-        if not cand_dir.is_absolute():
-            cand_dir = (ROOT / cand_dir) if (ROOT / cand_dir / "meta.json").is_file() else (ROOT / "articles" / cand_dir)
-        meta_file = cand_dir / "meta.json"
-        if meta_file.is_file():
-            try:
-                excl_title = str(json.loads(meta_file.read_text(encoding="utf-8")).get("title") or excl_title).strip()
-            except Exception:  # noqa: BLE001
-                pass
-
     rows = [x for x in items if (x.get("title") or "").strip() != excl_title][: max(1, int(limit))]
     markdown = "\n".join(
         f"- [{x['title']}]({x.get('link','')})" if (links and x.get("link")) else f"- {x['title']}" for x in rows
