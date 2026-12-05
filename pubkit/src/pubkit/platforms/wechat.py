@@ -290,6 +290,18 @@ class WeChatBrowser:
             return None
         return sorted(hits, key=lambda d: d.get("update", 0), reverse=True)[0]
 
+    def purge_duplicate_drafts(self, title: str, keep_id: int | None) -> list[int]:
+        """删掉同标题的其它草稿，只留当前这一份。
+
+        同步中途报错时 draft_id 可能没写回 meta，下次同步会再建一份，
+        草稿箱里就堆出多份同名稿，预览二维码也可能指向旧的。
+        """
+        hits = [d for d in self.list_drafts(30) if (d.get("title") or "").strip() == title.strip()]
+        stale = [int(d["id"]) for d in hits if keep_id is None or int(d["id"]) != int(keep_id)]
+        if stale:
+            self.delete_drafts(stale)
+        return stale
+
     def delete_drafts(self, ids: list[int]) -> list[dict[str, Any]]:
         tok = self.token()
         out = []
@@ -783,7 +795,13 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
         wb.set_meta(title=title, author=author, digest=digest)
         wb.paste_body(html)
         steps.append("body_pasted")
-        cov_state = wb.set_cover(cover_path, replace=not bool(existing))
+        # 封面失败不该拖垮整篇同步：老草稿里已经有封面时，微信不一定能再次弹出
+        # 上传菜单（等待超时），这时保留原封面继续走正文与保存即可。
+        cov_state = "skip"
+        try:
+            cov_state = wb.set_cover(cover_path, replace=not bool(existing))
+        except Exception as e:  # noqa: BLE001
+            cov_state = f"skip:{type(e).__name__}"
         steps.append(f"cover:{cov_state}")
         if meta.get("original", True):
             try:
@@ -797,6 +815,15 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
             hit = wb.find_draft_by_title(title)
             draft_id = hit["id"] if hit else None
         steps.append("saved")
+
+    # 只留这一份草稿：同标题的历史副本删掉，避免预览二维码指向旧稿
+    if draft_id:
+        try:
+            purged = wb.purge_duplicate_drafts(title, int(draft_id))
+            if purged:
+                steps.append(f"purged:{len(purged)}")
+        except Exception as e:  # noqa: BLE001
+            steps.append(f"purge_skip:{e}")
 
     shot_path = bp.screenshot(wb.tab, preview_dir / "wechat.png")
     qr_path, preview_url = wb.capture_qr(preview_dir, kind="preview")

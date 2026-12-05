@@ -11,6 +11,11 @@ logs/
 tmp/
 attachments/
 inbox/
+# 文章正文与配图只在本地保留（含 3–5MB 封面，避免仓库膨胀）；模板照旧入库
+articles/*/images/
+articles/*/body.md
+articles/*/meta.json
+articles/*/prompts/
 articles/*/render/
 articles/*/.preview/
 

@@ -236,6 +236,74 @@ def pub_status(account: str = "", platforms: str = "wechat,csdn,zhihu") -> dict[
         return _err(e, step="pub_status")
 
 
+# --------------------------------------------------- 1.5 文章一致性自检（防旧图旧稿）
+@mcp.tool()
+@logged
+def pub_verify_article(article_dir: str) -> dict[str, Any]:
+    """同步前自检：图片是否齐全、素材是否比上次同步更新、草稿记录是否齐全。
+
+    专门用来挡住「改了图但草稿里还是旧图」这类错误：
+    只要 images/ 下任一文件的修改时间晚于 meta 里记录的 updated_at，
+    就说明这张图还没同步进草稿，必须重新 sync。
+    """
+    try:
+        d = Path(article_dir).expanduser().resolve()
+        meta_path = d / "meta.json"
+        body_path = d / "body.md"
+        if not meta_path.exists() or not body_path.exists():
+            return {"ok": False, "issues": ["缺少 meta.json 或 body.md"]}
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        body = body_path.read_text(encoding="utf-8")
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="verify:read")
+
+    issues: list[str] = []
+    warnings: list[str] = []
+
+    import re
+    refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", body)
+    if not refs:
+        warnings.append("正文没有配图")
+    image_files: list[Path] = []
+    for ref in refs:
+        if ref.startswith("http"):
+            continue
+        f = (d / ref).resolve()
+        if not f.exists():
+            issues.append(f"正文引用的图片不存在：{ref}")
+        else:
+            image_files.append(f)
+
+    cover = meta.get("cover") or ""
+    cover_file = (d / cover).resolve() if cover else None
+    if cover and not cover_file.exists():
+        issues.append(f"封面不存在：{cover}")
+    if cover_file and cover_file.exists():
+        image_files.append(cover_file)
+
+    wx = ((meta.get("platforms") or {}).get("wechat") or {})
+    updated_at = wx.get("updated_at") or ""
+    draft_id = wx.get("draft_id")
+    if not draft_id:
+        warnings.append("还没有同步记录，先跑 pub_sync_drafts")
+
+    if updated_at:
+        synced = time.mktime(time.strptime(updated_at, "%Y-%m-%d %H:%M:%S"))
+        stale = [f.name for f in image_files if f.stat().st_mtime > synced + 1]
+        if stale:
+            issues.append("这些图在上次同步之后又被改过，草稿里仍是旧图：" + "、".join(sorted(set(stale))))
+
+    return {
+        "ok": not issues,
+        "article_dir": str(d),
+        "draft_id": draft_id,
+        "last_sync": updated_at,
+        "images": len(image_files),
+        "issues": issues,
+        "warnings": warnings,
+    }
+
+
 # ------------------------------------------------------------------ 2. 本地离线三端编译预览
 @mcp.tool()
 @logged
