@@ -28,7 +28,7 @@ from pubkit.chart import render_chart
 from pubkit.env import WORKSPACE_ROOT, list_accounts, load_account
 from pubkit.image import crop_cover_16x9
 from pubkit.render import RenderError, render_wechat_html
-from pubkit.server import chart_render, diagram_render, md_render, page_capture, pub_publish
+from pubkit.server import chart_render, diagram_render, md_render, page_capture, pub_publish, wx_past_articles
 from pubkit.visual import build_precision_svg, capture_web_figure, render_diagram
 
 ROOT = WORKSPACE_ROOT
@@ -455,6 +455,29 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 self.assertEqual(res2["media_id"], "mid_new_001")
                 self.assertIn("api:added", res2["steps"])
                 self.assertFalse(any("add_material" in c for c in api_calls))
+
+    def test_wx_past_articles_filters_current_article_and_formats_links(self):
+        self.assertFalse((ROOT / "pipeline" / "tools" / "past_articles.py").exists())
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            accts_dir, state_dir = self._setup_accounts(tmp)
+            art = self._make_sample_article(tmp, account="geek_main")
+            mock_published = [
+                {"title": "大模型推理加速实测", "link": "https://mp.weixin.qq.com/s/curr"},
+                {"title": "看得清，才敢下注", "link": "https://mp.weixin.qq.com/s/old1"},
+                {"title": "8 卡算，64 卡搬", "link": "https://mp.weixin.qq.com/s/old2"},
+            ]
+            with (
+                patch("pubkit.env.ACCOUNTS_DIR", accts_dir),
+                patch("pubkit.env.STATE_ACCOUNTS_DIR", state_dir),
+                patch("pubkit.server.get_bp", return_value=object()),
+                patch("pubkit.platforms.wechat_browser.list_published", return_value=mock_published),
+            ):
+                res = wx_past_articles(account="geek_main", exclude=str(art), limit=2, links=True)
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["count"], 2)
+                self.assertNotIn("大模型推理加速实测", res["markdown"])
+                self.assertIn("[看得清，才敢下注](https://mp.weixin.qq.com/s/old1)", res["markdown"])
 
 
 if __name__ == "__main__":

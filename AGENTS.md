@@ -47,7 +47,7 @@ articles/                 # 每篇文章一个目录：meta.json + body.md + ima
 state/                    # 纯运行时本地缓存（全目录 Git 忽略，不放任何人工文档）
 ```
 
-## 3. 可用工具（MCP: `pubkit`，共 15 个）
+## 3. 可用工具（MCP: `pubkit`，共 17 个）
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -64,6 +64,8 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 | `pub_publish` | 人工确认后正式发布（默认 `confirm=False` 只预检） | `article_dir`、`expect_title`、`confirm` |
 | `wx_list_drafts` | 通过官方接口列指定账号公众号草稿箱 | `account`、`limit` |
 | `wx_delete_drafts` / `wx_preview_qr` | 按 `media_ids` 删多余草稿 / 生成官方临时预览二维码 | `account`、`media_ids` / `title` |
+| `wx_past_articles` | 读取公众号后台「发表记录」生成文末往期推荐（支持带公众号内链） | `account`、`exclude`、`limit` |
+| `wx_publish_browser` | 个人号无官方发表接口权限（`48001`）时，通过网页后台触发发表并抓扫码验证二维码 | `account`、`title` |
 
 ## 4. 每天的标准流程
 

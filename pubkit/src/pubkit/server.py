@@ -33,7 +33,6 @@ from .adapt import (
 from .bp import BPError, BrowserPilot
 from .cache import record_history
 from .chart import render_chart
-from .bp import BrowserPilot
 from .env import (
     WORKSPACE_ROOT,
     AccountConfig,
@@ -337,20 +336,38 @@ def wx_publish_browser(account: str, title: str) -> dict[str, Any]:
 @mcp.tool()
 @logged
 def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: bool = True) -> dict[str, Any]:
-    """取公众号「发表记录」里最近的文章，用于文末往期推荐（只含已发表）。"""
+    """取公众号「发表记录」里最近的文章，用于文末往期推荐（只含已发表；exclude 支持填标题或文章目录）。"""
     try:
         cfg = load_account(account)
-        bp = BrowserPilot(cfg)
-        items = wx_browser.list_published(bp, cfg, count=30)
+        bp = get_bp(cfg)
+        items = wx_browser.list_published(bp, cfg, count=max(30, int(limit) + 5))
     except Exception as e:  # noqa: BLE001
         return _err(e, step="past_articles")
 
-    rows = [x for x in items if (x.get("title") or "").strip() != exclude.strip()][:limit]
+    excl_title = exclude.strip()
+    if excl_title:
+        cand_dir = Path(excl_title)
+        if not cand_dir.is_absolute():
+            cand_dir = (ROOT / cand_dir) if (ROOT / cand_dir / "meta.json").is_file() else (ROOT / "articles" / cand_dir)
+        meta_file = cand_dir / "meta.json"
+        if meta_file.is_file():
+            try:
+                excl_title = str(json.loads(meta_file.read_text(encoding="utf-8")).get("title") or excl_title).strip()
+            except Exception:  # noqa: BLE001
+                pass
+
+    rows = [x for x in items if (x.get("title") or "").strip() != excl_title][: max(1, int(limit))]
     markdown = "\n".join(
-        f"- [{x['title']}]({x.get('link','')})" if links else f"- {x['title']}" for x in rows
+        f"- [{x['title']}]({x.get('link','')})" if (links and x.get("link")) else f"- {x['title']}" for x in rows
     )
-    return {"ok": True, "total_published": len(items), "count": len(rows),
-            "markdown": "**往期推荐**\n\n" + markdown, "items": rows}
+    return {
+        "ok": True,
+        "account": cfg.account_id,
+        "total_published": len(items),
+        "count": len(rows),
+        "markdown": ("**往期推荐**\n\n" + markdown) if rows else "",
+        "items": rows,
+    }
 
 
 # ------------------------------------------------------------------ 2. 本地离线三端编译预览

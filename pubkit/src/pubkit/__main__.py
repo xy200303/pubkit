@@ -24,6 +24,7 @@ from .server import (
     pub_publish,
     pub_status,
     pub_sync_drafts,
+    wx_past_articles,
     wx_sync_html,
 )
 
@@ -139,6 +140,12 @@ def main() -> None:
     p_pub.add_argument("--platforms", default="wechat,csdn,zhihu")
     p_pub.add_argument("--confirm", action="store_true")
 
+    p_past = sub.add_parser("past", help="读取指定公众号后台已发表列表并生成文末「往期推荐」Markdown")
+    p_past.add_argument("--account", required=True)
+    p_past.add_argument("--exclude", default="", help="排除当前标题或文章目录")
+    p_past.add_argument("--limit", type=int, default=4)
+    p_past.add_argument("--no-links", action="store_true", help="仅输出纯标题列表，不附带文章链接")
+
     sub.add_parser("tools", help="列出全部可用 MCP 工具")
 
     p_call = sub.add_parser("call", help="直接调用任意 MCP 工具")
@@ -175,6 +182,17 @@ def main() -> None:
                     expect_title=ns.expect_title,
                     platforms=ns.platforms,
                     confirm=ns.confirm,
+                )
+            )
+        )
+    if ns.cmd == "past":
+        raise SystemExit(
+            _print_json(
+                wx_past_articles(
+                    account=ns.account,
+                    exclude=ns.exclude,
+                    limit=ns.limit,
+                    links=not ns.no_links,
                 )
             )
         )

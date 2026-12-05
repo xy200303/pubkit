@@ -36,6 +36,7 @@ ACCOUNTS_DIR = WORKSPACE_ROOT / "accounts"
 STATE_ACCOUNTS_DIR = WORKSPACE_ROOT / "state" / "accounts"
 
 PLATFORM_ENV_KEYS = {
+    "wechat": "WX_BP_ENV",
     "csdn": "CSDN_BP_ENV",
     "zhihu": "ZHIHU_BP_ENV",
 }
