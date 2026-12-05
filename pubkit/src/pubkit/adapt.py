@@ -1,26 +1,22 @@
 """一源三端核心适配器（adapt.py）：
 
 将同一份 articles/<slug>/body.md + meta.json 编译为三端最优格式：
-  1. 微信公众号（wechat）：剥离首行 H1 → 外部超链接自动转文末「参考链接 [n]」脚注 → wxmd 内联 CSS HTML；
-  2. CSDN（csdn）：强制校验 csdn_category 必填 → 剥离首行 H1 → 保留原生 GFM Markdown（代码高亮/公式/表格/超链接）；
-  3. 知乎专栏（zhihu）：强制校验 zhihu_column 必填 → 内置 md2zhihu 转换（LaTeX 转知乎原生 equation 公式标签、
-     管道表格转标准 HTML <table>、标题层级归一为 h2/h3、代码块带 lang 属性、图片转 figure）→ 知乎清洁 HTML 与 .zhihu.md。
+  1. 微信公众号（wechat）：剥离首行 H1 → 替换 mmbiz 图床直链 → @wenyan-md/cli 原生编译内联 CSS HTML；
+  2. CSDN（csdn）：强制校验 csdn_category 必填 → 剥离首行 H1 → 替换 csdnimg 图床直链 → 原生 GFM Markdown；
+  3. 知乎专栏（zhihu）：强制校验 zhihu_column 必填 → 剥离首行 H1 → 替换 zhimg 图床直链 → @wenyan-md/core 语法树转换为知乎原生公式/表格/二级标题 HTML。
 """
 from __future__ import annotations
 
-import html as pyhtml
 import json
 import re
-import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from .cache import pick_wechat_style
 from .env import AccountConfig, AccountConfigError, load_account
-from .render import render_wechat_html
+from .render import render_wechat_html, render_zhihu_wenyan
 
 IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((https?://[^)\s]+)\)")
 FENCE_SPLIT_RE = re.compile(r"(^```[\s\S]*?^```)", re.MULTILINE)
 
 
@@ -237,241 +233,15 @@ def adapt_for_csdn(markdown: str, image_map: dict[str, str] | None = None) -> di
 
 
 # ==============================================================================
-# 3. 知乎专栏适配（内置 md2zhihu：zhimg 图床 + 原生公式标签 + HTML 表格 + h2/h3 标题归一）
+# 3. 知乎专栏适配（委托 @wenyan-md/core 语法树 + getContentForZhihu 转换）
 # ==============================================================================
-def _zhihu_eq_tag(tex: str, block: bool = False) -> str:
-    clean = tex.strip()
-    encoded = urllib.parse.quote(clean)
-    escaped = pyhtml.escape(clean, quote=True)
-    img = (
-        f'<img eeimg="1" src="https://www.zhihu.com/equation?tex={encoded}" '
-        f'alt="{escaped}" data-formula="{escaped}">'
-    )
-    return f"<p>{img}</p>" if block else img
-
-
-def _zhihu_inline(text: str) -> str:
-    """行内转换顺序：保护行内代码 → 行内公式 $...$ → 图片 → 超链接 → 加粗 / 斜体。"""
-    code_slots: list[str] = []
-
-    def stash_code(m: re.Match) -> str:
-        code_slots.append(f"<code>{pyhtml.escape(m.group(1), quote=False)}</code>")
-        return f"\x00CODE{len(code_slots) - 1}\x00"
-
-    s = re.sub(r"`([^`\n]+)`", stash_code, text)
-
-    math_slots: list[str] = []
-
-    def stash_math(m: re.Match) -> str:
-        inner = m.group(1).strip()
-        if not inner:
-            return m.group(0)
-        math_slots.append(_zhihu_eq_tag(inner, block=False))
-        return f"\x00MATH{len(math_slots) - 1}\x00"
-
-    # 匹配非转义单美元行内公式（排除 $100 这类后跟空白或纯数字价格的常见误判：右侧不以空白开头、不以空白结尾）
-    s = re.sub(r"(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$", stash_math, s)
-
-    s = pyhtml.escape(s, quote=False)
-
-    # 行内图片与超链接
-    s = re.sub(
-        r"!\[([^\]]*)\]\((https?://[^)\s]+)\)",
-        lambda m: f'<img src="{m.group(2)}" alt="{m.group(1)}">',
-        s,
-    )
-    s = re.sub(
-        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
-        lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>',
-        s,
-    )
-    s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
-    s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", s)
-
-    for idx, tag in enumerate(math_slots):
-        s = s.replace(f"\x00MATH{idx}\x00", tag)
-    for idx, tag in enumerate(code_slots):
-        s = s.replace(f"\x00CODE{idx}\x00", tag)
-    return s
-
-
-def _is_table_sep(line: str) -> bool:
-    s = line.strip()
-    if "|" not in s:
-        return False
-    cells = [c.strip() for c in s.strip("|").split("|")]
-    return bool(cells) and all(bool(re.match(r"^:?-{2,}:?$", c)) for c in cells)
-
-
-def _split_table_row(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
 def adapt_for_zhihu(markdown: str, image_map: dict[str, str] | None = None) -> dict[str, Any]:
-    """将 Markdown 转换为知乎专栏原生可识别的清洁语义 HTML 及预处理 Markdown。"""
+    """将 Markdown 委托 @wenyan-md/core 转换为知乎专栏原生可识别的清洁语义 HTML。"""
     md = strip_leading_h1(markdown)
     md = replace_image_urls(md, image_map or {})
-    lines = md.replace("\r\n", "\n").split("\n")
-
-    # 扫描正文最高标题级别，统一映射为知乎仅支持的两级标题 h2 / h3
-    heading_levels = []
-    in_fence = False
-    for ln in lines:
-        st = ln.strip()
-        if st.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
-            mh = re.match(r"^(#{1,6})\s+", st)
-            if mh:
-                heading_levels.append(len(mh.group(1)))
-    top_level = min(heading_levels) if heading_levels else 2
-
-    html_blocks: list[str] = []
-    zhihu_md_blocks: list[str] = []
-    i = 0
-    n = len(lines)
-
-    while i < n:
-        raw = lines[i]
-        stripped = raw.strip()
-
-        if not stripped:
-            i += 1
-            continue
-
-        # 1) 围栏代码块 ```lang
-        if stripped.startswith("```"):
-            lang = stripped[3:].strip().split()[0] if stripped[3:].strip() else "text"
-            i += 1
-            buf: list[str] = []
-            while i < n and not lines[i].strip().startswith("```"):
-                buf.append(lines[i])
-                i += 1
-            i += 1
-            code_raw = "\n".join(buf)
-            escaped_code = pyhtml.escape(code_raw, quote=False)
-            lang_attr = pyhtml.escape(lang, quote=True)
-            html_blocks.append(f'<pre lang="{lang_attr}"><code class="language-{lang_attr}">{escaped_code}</code></pre>')
-            zhihu_md_blocks.append(f"```{lang}\n{code_raw}\n```")
-            continue
-
-        # 2) 块级公式 $$ ... $$
-        if stripped.startswith("$$"):
-            if stripped.endswith("$$") and len(stripped) > 4:
-                tex = stripped[2:-2].strip()
-                i += 1
-            else:
-                buf = [stripped[2:]] if len(stripped) > 2 else []
-                i += 1
-                while i < n and not lines[i].strip().endswith("$$"):
-                    buf.append(lines[i])
-                    i += 1
-                if i < n:
-                    tail = lines[i].strip()[:-2]
-                    if tail:
-                        buf.append(tail)
-                    i += 1
-                tex = "\n".join(buf).strip()
-            eq_html = _zhihu_eq_tag(tex, block=True)
-            html_blocks.append(eq_html)
-            zhihu_md_blocks.append(eq_html)
-            continue
-
-        # 3) 独立图片行 ![alt](url)
-        m_img = re.match(r"^!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)$", stripped)
-        if m_img:
-            alt, src = m_img.group(1).strip(), m_img.group(2).strip()
-            src_esc = pyhtml.escape(src, quote=True)
-            cap = f"<figcaption>{pyhtml.escape(alt)}</figcaption>" if alt else ""
-            html_blocks.append(f'<figure><img src="{src_esc}" data-rawwidth="1080">{cap}</figure>')
-            zhihu_md_blocks.append(f"![{alt}]({src})")
-            i += 1
-            continue
-
-        # 4) Markdown 管道表格
-        if "|" in stripped and (i + 1) < n and _is_table_sep(lines[i + 1]):
-            headers = _split_table_row(lines[i])
-            i += 2  # 跳过表头与分隔行
-            rows: list[list[str]] = []
-            while i < n and "|" in lines[i].strip() and lines[i].strip():
-                rows.append(_split_table_row(lines[i]))
-                i += 1
-            th_html = "".join(f"<th>{_zhihu_inline(h)}</th>" for h in headers)
-            tr_html = "".join(
-                "<tr>" + "".join(f"<td>{_zhihu_inline(c)}</td>" for c in r) + "</tr>"
-                for r in rows
-            )
-            tbl = f"<table><thead><tr>{th_html}</tr></thead><tbody>{tr_html}</tbody></table>"
-            html_blocks.append(tbl)
-            zhihu_md_blocks.append(tbl)
-            continue
-
-        # 5) 标题（归一为知乎 h2 / h3）
-        m_h = re.match(r"^(#{1,6})\s+(.*)$", stripped)
-        if m_h:
-            lvl, txt = len(m_h.group(1)), m_h.group(2).strip()
-            tag = "h2" if lvl <= top_level else "h3"
-            md_prefix = "##" if tag == "h2" else "###"
-            html_blocks.append(f"<{tag}>{_zhihu_inline(txt)}</{tag}>")
-            zhihu_md_blocks.append(f"{md_prefix} {txt}")
-            i += 1
-            continue
-
-        # 6) 引用块
-        if stripped.startswith(">"):
-            buf = []
-            while i < n and lines[i].strip().startswith(">"):
-                buf.append(lines[i].strip().lstrip(">").strip())
-                i += 1
-            joined = " ".join(x for x in buf if x)
-            html_blocks.append(f"<blockquote>{_zhihu_inline(joined)}</blockquote>")
-            zhihu_md_blocks.append("> " + joined)
-            continue
-
-        # 7) 无序列表
-        if re.match(r"^[-*+]\s+", stripped):
-            items = []
-            while i < n and re.match(r"^[-*+]\s+", lines[i].strip()):
-                items.append(re.sub(r"^[-*+]\s+", "", lines[i].strip()))
-                i += 1
-            html_blocks.append("<ul>" + "".join(f"<li>{_zhihu_inline(it)}</li>" for it in items) + "</ul>")
-            zhihu_md_blocks.append("\n".join(f"- {it}" for it in items))
-            continue
-
-        # 8) 有序列表
-        if re.match(r"^\d+\.\s+", stripped):
-            items = []
-            while i < n and re.match(r"^\d+\.\s+", lines[i].strip()):
-                items.append(re.sub(r"^\d+\.\s+", "", lines[i].strip()))
-                i += 1
-            html_blocks.append("<ol>" + "".join(f"<li>{_zhihu_inline(it)}</li>" for it in items) + "</ol>")
-            zhihu_md_blocks.append("\n".join(f"{idx}. {it}" for idx, it in enumerate(items, 1)))
-            continue
-
-        # 9) 分割线
-        if re.match(r"^(-{3,}|\*{3,}|_{3,})$", stripped):
-            html_blocks.append("<hr>")
-            zhihu_md_blocks.append("---")
-            i += 1
-            continue
-
-        # 10) 普通段落
-        buf = [stripped]
-        i += 1
-        while i < n:
-            nxt = lines[i].strip()
-            if not nxt or re.match(r"^(#{1,6}\s|>\s?|[-*+]\s|\d+\.\s|```|\$\$|-{3,}$|\*{3,}$|!\[)", nxt):
-                break
-            if "|" in nxt and (i + 1) < n and _is_table_sep(lines[i + 1]):
-                break
-            buf.append(nxt)
-            i += 1
-        para = " ".join(buf)
-        html_blocks.append(f"<p>{_zhihu_inline(para)}</p>")
-        zhihu_md_blocks.append(para)
-
+    clean_md = md.strip() + "\n"
+    html = render_zhihu_wenyan(clean_md)
     return {
-        "html": "\n".join(html_blocks),
-        "markdown": "\n\n".join(zhihu_md_blocks) + "\n",
+        "html": html,
+        "markdown": clean_md,
     }

@@ -10,7 +10,7 @@
 - **三端各自最优排版，互不污染**：
   - **微信公众号**：基于 `wenyan`（`@wenyan-md/cli`）渲染，内置 8 套文颜主题 + `pipeline/themes/` 下 13 套 `#wenyan` 扩展主题 + 单篇 `theme.css` 自由定制，全程通过微信官方 HTTP 接口（`draft/add` / `draft/update` / `draft/get`）零浏览器依赖落库并生成预览二维码（同时提供 `wx_sync_html` 原生 HTML 直投工具）；
   - **CSDN**：直驱官方双栏 Markdown 编辑器（`editor.csdn.net/md/`），自动转存 `csdnimg` 图床，完整保留代码高亮、LaTeX 公式、表格与外链；
-  - **知乎专栏**：内置 `md2zhihu` 转换器，自动转存 `zhimg` 图床、将 `$...$`/`$$...$$` 转为知乎原生公式节点、管道表格转 HTML `<table>`、标题归一为知乎二级标题体系。
+  - **知乎专栏**：基于 `@wenyan-md/core` 语法树转换，自动转存 `zhimg` 图床、将 `$...$`/`$$...$$` 转为知乎原生公式节点、管道表格转 HTML `<table>`、标题归一为知乎二级标题体系。
 - **深度写作与出版级视觉体系**：
   - **`pipeline/` 创作总控**：以「读者读完能带走什么」为唯一价值试金石，追求优美从容的现代汉语文气；
   - **三个高纯度内置 Skills**：`deep-writing`（一手取证 + 同案例因果推演 + 31 条中文去 AI 味手术刀）、`visual-craft`（一手原图截取 + `@2x` 精确几何框图 + 300 DPI 极简数据图 + 杂志级留白封面）、`multi-platform-publisher`（防串号三端同步）；

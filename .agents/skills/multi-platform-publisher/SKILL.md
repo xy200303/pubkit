@@ -29,7 +29,7 @@ description: 微信公众号、CSDN、知乎「一稿三投」自动排版、图
 调用 `pub_sync_drafts(article_dir="articles/<slug>")`（或命令行 `pubkit sync articles/<slug>`）：
 - **微信公众号**：纯官方 HTTP 接口零浏览器依赖 → 自动传 `mmbiz` 图床 → `@wenyan-md/cli` 原生编译内联 CSS（矢量公式、代码高亮与引用链接脚注） → 经 `draft/add` 与 `draft/update` 无损落库，并由 `draft/get` 临时预览链接生成二维码；
 - **CSDN**：走官方双栏 Markdown 编辑器 `editor.csdn.net/md/` → 传 `csdnimg` 图床 → 写入原生 GFM Markdown → 勾选必填 `csdn_category`、标签、摘要与封面存草稿；
-- **知乎专栏**：内置 `md2zhihu` 转换 → 传 `zhimg` 图床、LaTeX 转知乎原生公式节点、表格转 HTML `<table>`、标题归一 `h2/h3` → 写入草稿、上传题图、绑定话题并强制勾选 `zhihu_column`。
+- **知乎专栏**：委托 `@wenyan-md/core` 语法树转换 → 传 `zhimg` 图床、LaTeX 转知乎原生公式节点、表格转 HTML `<table>`、标题归一 `h2/h3` → 写入草稿、上传题图、绑定话题并强制勾选 `zhihu_column`。
 
 同步完成后，检查 `<article_dir>/.preview/` 下的三端预览截图与公众号预览二维码，发给用户确认。
 

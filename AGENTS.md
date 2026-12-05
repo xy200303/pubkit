@@ -30,7 +30,7 @@ pubkit/                   # 标准 src/ 布局 Python 包（MCP + CLI 服务，�
     __main__.py           # stdio MCP 与命令行入口
     env.py                # 无状态多账号配置加载（accounts/<id>.env）
     bp.py                 # BrowserPilot 跨平台客户端（支持按环境名或 ID 路由、合成富文本粘贴）
-    adapt.py              # 一源三端编译器（公众号内联 HTML / CSDN GFM / 知乎 md2zhihu）
+    adapt.py              # 一源三端编译器（公众号 wenyan 内联 HTML / CSDN GFM / 知乎 @wenyan-md/core HTML）
     cache.py              # 按账号 + 平台双重隔离的图床哈希缓存与历史去重
     visual.py / chart.py  # 一手原图截取、@2x 精确几何技术框图、出版级 300 DPI 数据图
     image.py / render.py  # AI 封面生图、比例裁切与公众号样式渲染
@@ -80,7 +80,7 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
    - **一句话自由设计封面**：先读 `pipeline/notes/image-style.md` 最新规则，将一句话提示词（明确主题、读者与准确标题文字，不锁死版式与画风）存入 `prompts/cover.md`，再用 `image_generate` 生成 `21:9` 封面（文字不贴边、严禁 PIL 贴字补丁），每张图出完必须用 `read_file` 肉眼逐字质检。
 5. **一键同步三端草稿**：`pub_sync_drafts(article_dir="articles/<slug>")`
    - 自动将同一张本地图片按哈希缓存分别传到微信 `mmbiz`、CSDN `csdnimg`、知乎 `zhimg` 图床，彻底杜绝跨平台防盗链裂图；
-   - **公众号**走 `@wenyan-md/cli` 原生编译（8 套内置主题 + `pipeline/themes/` 13 套主题 + `generate-wechat-theme` 单篇 `theme.css`，原生支持矢量公式、高亮代码块与引用脚注）并通过微信官方 `draft/add`、`draft/update` 接口零浏览器依赖直写草稿；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走内置 `md2zhihu` 转换（原生公式标签 + HTML 表格 + 二级标题归一）；
+   - **公众号**走 `@wenyan-md/cli` 原生编译（8 套内置主题 + `pipeline/themes/` 13 套主题 + `generate-wechat-theme` 单篇 `theme.css`，原生支持矢量公式、高亮代码块与引用脚注）并通过微信官方 `draft/add`、`draft/update` 接口零浏览器依赖直写草稿；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走 `@wenyan-md/core` 语法树转换（原生公式节点 + HTML 表格 + 二级标题归一）；
    - 同稿重复同步会自动原地更新已有草稿，并在 `<article_dir>/.preview/` 生成公众号预览二维码与 CSDN/知乎实况截图。
 6. **汇报并等人工确认**：把三端草稿状态报给用户，**未经人工明确同意，绝不调用 `pub_publish(confirm=True)`**。
 
