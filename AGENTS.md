@@ -47,7 +47,7 @@ articles/                 # 每篇文章一个目录：meta.json + body.md + ima
 state/                    # 纯运行时本地缓存（全目录 Git 忽略，不放任何人工文档）
 ```
 
-## 3. 可用工具（MCP: `pubkit`，共 17 个）
+## 3. 可用工具（MCP: `pubkit`，共 20 个）
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -61,7 +61,10 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 | `pub_sync_drafts` | **核心**：一键传三端图床、转各自排版、同步微信/CSDN/知乎草稿并截图 | `article_dir`、`platforms` |
 | `wx_sync_html` | **精品直投**：将 Agent 原生编写的内联 HTML（自动转存本地图片为 `mmbiz`）经官方接口零损写入公众号草稿箱 | `account`、`title`、`cover`、`html` / `html_path` |
 | `pub_verify_article` | 发前一致性自检：核查正文配图、封面存在性与修改时间，防止草稿残留旧图 | `article_dir` |
-| `pub_publish` | **一键发布流水线**：人工确认后传 `confirm=True`，未建稿或改过图文会自动先同步草稿，公众号遇 `48001` 自动串联网页点发表并出验证二维码直链，CSDN/知乎直接发表返回线上链接 | `article_dir`、`platforms`、`confirm` |
+| `wx_publish` | **公众号单端一键发布**：按需自动先走官方草稿接口同步，企业号直发、个人号遇 `48001` 自动切网页点发表并返验证二维码直链 | `article_dir`、`confirm` |
+| `csdn_publish` | **CSDN 单端一键发布**：按需自动先传 `csdnimg` 图床、填标签/分类专栏/无损封面建稿，确认后直接发表并返回博客直链 | `article_dir`、`confirm` |
+| `zhihu_publish` | **知乎单端一键发布**：按需自动先传 `zhimg` 图床、转换文颜语法树公式表格建稿，确认后绑定专栏发表 | `article_dir`、`confirm` |
+| `pub_publish` | 多端联合发布入口（单平台优先用 `wx_publish` / `csdn_publish` / `zhihu_publish`） | `article_dir`、`platforms`、`confirm` |
 | `wx_list_drafts` | 通过官方接口列指定账号公众号草稿箱 | `account`、`limit` |
 | `wx_delete_drafts` / `wx_preview_qr` | 按 `media_ids` 删多余草稿 / 生成官方临时预览二维码 | `account`、`media_ids` / `title` |
 | `wx_past_articles` | 读取公众号后台「发表记录」生成文末往期推荐（支持带公众号内链） | `account`、`exclude`、`limit` |

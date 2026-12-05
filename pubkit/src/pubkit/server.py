@@ -718,26 +718,15 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
     }
 
 
-@mcp.tool()
-@logged
-def pub_publish(
+def _run_publish_pipeline(
     article_dir: str,
+    targets: list[str],
     expect_title: str = "",
-    platforms: str = "wechat,csdn,zhihu",
     confirm: bool = False,
     auto_sync: bool = True,
 ) -> dict[str, Any]:
-    """端到端快速发布流水线（支持未建稿或改稿后一键完成「自动同步草稿 + 多端正式发表」）。
-
-    - 默认 confirm=False 只返回待发核对单（含绑定账号、专栏、当前草稿状态及是否需要自动重同步），不会真正点发布；
-    - 人工确认后传 confirm=True：
-      1. 若 auto_sync=True 且检测到目标平台尚未同步或正文/配图已更新，自动先执行 pub_sync_drafts 确保草稿最新；
-      2. 微信公众号优先调官方发布接口，若返回 48001（个人号）自动串联后台网页点发表并抓取扫码验证二维码直链（verify_qr_url）；
-      3. CSDN / 知乎自动校验账号防串号、勾选专栏标签封面并正式发表，返回线上文章直链并写入 meta.json。
-    """
     t0 = time.time()
     try:
-        targets = parse_platforms(platforms)
         d, meta, body, cfg = validate_article(article_dir, platforms=targets)
         assert cfg is not None
     except Exception as e:  # noqa: BLE001
@@ -762,6 +751,7 @@ def pub_publish(
             "account": cfg.account_id,
             "browserpilot_env": cfg.bp_env_for(),
             "title": real_title,
+            "platforms": targets,
             "needs_sync": {p: reason for p, (need, reason) in stale_map.items() if need},
             "targets": {
                 p: {
@@ -777,7 +767,6 @@ def pub_publish(
             },
         }
 
-    sync_summary: dict[str, Any] = {}
     if auto_sync and to_sync:
         sync_res = pub_sync_drafts(article_dir=str(d), platforms=",".join(to_sync))
         sync_summary = sync_res.get("results") or {}
@@ -790,7 +779,6 @@ def pub_publish(
                 "error": "发前自动同步草稿未全部成功，已中止正式发表",
                 "sync_results": sync_summary,
             }
-        # 重新读取同步更新后的 meta.json（含最新 draft_id / media_id）
         _, meta, body = load_article(d)
 
     need_bp = any(p != "wechat" for p in targets)
@@ -812,7 +800,6 @@ def pub_publish(
     for plat in targets:
         try:
             res = publishers[plat](bp, cfg, d, meta, real_title)
-            # 公众号个人号官方接口返回 48001 时，自动串联网页后台兜底发表并生成扫码验证二维码直链
             if plat == "wechat" and res.get("code") == 48001:
                 try:
                     wx_bp = bp or get_bp(cfg)
@@ -845,7 +832,7 @@ def pub_publish(
         except Exception as e:  # noqa: BLE001
             results[plat] = _err(e, step=f"publish:{plat}")
 
-    return {
+    out: dict[str, Any] = {
         "ok": all(results[p].get("ok") for p in targets),
         "account": cfg.account_id,
         "title": real_title,
@@ -853,6 +840,85 @@ def pub_publish(
         "results": results,
         "seconds": round(time.time() - t0, 1),
     }
+    if len(targets) == 1:
+        single = results[targets[0]]
+        out["platform"] = targets[0]
+        if single.get("url"):
+            out["url"] = single["url"]
+        if single.get("verify_qr_url"):
+            out["verify_qr_url"] = single["verify_qr_url"]
+    return out
+
+
+@mcp.tool()
+@logged
+def wx_publish(
+    article_dir: str,
+    confirm: bool = False,
+    auto_sync: bool = True,
+) -> dict[str, Any]:
+    """微信公众号单平台一键发布工具（仅校验并发布公众号，不触碰 CSDN / 知乎）。
+
+    - 默认 confirm=False 返回公众号待发预检单；
+    - 人工确认后传 confirm=True：若未建稿或改过图文/主题会自动先通过官方接口无损同步最新草稿；
+      随后企业号直调官方发布接口，个人号遇 48001 自动串联后台网页点发表并返回扫码验证二维码直链（verify_qr_url）。
+    """
+    return _run_publish_pipeline(article_dir=article_dir, targets=["wechat"], confirm=confirm, auto_sync=auto_sync)
+
+
+@mcp.tool()
+@logged
+def csdn_publish(
+    article_dir: str,
+    confirm: bool = False,
+    auto_sync: bool = True,
+) -> dict[str, Any]:
+    """CSDN 单平台一键发布工具（仅校验并发布 CSDN，不触碰公众号 / 知乎）。
+
+    - 默认 confirm=False 返回 CSDN 待发预检单（含绑定账号与 csdn_category 分类专栏）；
+    - 人工确认后传 confirm=True：若未建稿或改过图文会自动先传 csdnimg 图床、注入双栏 Markdown、
+      填好标签/专栏/摘要/无损 16:9 封面建好最新草稿，再直接点确认发布并返回线上博客文章链接（url）。
+    """
+    return _run_publish_pipeline(article_dir=article_dir, targets=["csdn"], confirm=confirm, auto_sync=auto_sync)
+
+
+@mcp.tool()
+@logged
+def zhihu_publish(
+    article_dir: str,
+    confirm: bool = False,
+    auto_sync: bool = True,
+) -> dict[str, Any]:
+    """知乎专栏单平台一键发布工具（仅校验并发布知乎，不触碰公众号 / CSDN）。
+
+    - 默认 confirm=False 返回知乎待发预检单（含绑定账号与 zhihu_column 收录专栏）；
+    - 人工确认后传 confirm=True：若未建稿或改过图文会自动先传 zhimg 图床、转换文颜语法树公式与表格建好最新草稿，
+      再绑定话题与收录专栏完成正式发布并返回知乎文章链接（url）。
+    """
+    return _run_publish_pipeline(article_dir=article_dir, targets=["zhihu"], confirm=confirm, auto_sync=auto_sync)
+
+
+@mcp.tool()
+@logged
+def pub_publish(
+    article_dir: str,
+    expect_title: str = "",
+    platforms: str = "wechat,csdn,zhihu",
+    confirm: bool = False,
+    auto_sync: bool = True,
+) -> dict[str, Any]:
+    """多平台联合一键发布工具（单平台发布请优先调用独立的 wx_publish / csdn_publish / zhihu_publish）。"""
+    try:
+        targets = parse_platforms(platforms)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="publish-preflight")
+    return _run_publish_pipeline(
+        article_dir=article_dir,
+        targets=targets,
+        expect_title=expect_title,
+        confirm=confirm,
+        auto_sync=auto_sync,
+    )
 
 
 # ------------------------------------------------------------------ 5. 公众号官方接口辅助工具（零浏览器依赖，强制显式传 account）

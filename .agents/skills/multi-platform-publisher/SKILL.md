@@ -36,4 +36,8 @@ description: 微信公众号、CSDN、知乎「一稿三投」自动排版、图
 ## 4. 人工确认后发布
 
 - 未经用户明确同意，绝不调用正式发布；
-- 用户确认后直接调用 `pub_publish(article_dir="articles/<slug>", platforms="...", confirm=True)`：若草稿未建或素材有改动会自动先同步最新草稿，公众号遇个人号 `48001` 自动串联网页点发表并返回 `verify_qr_url` 扫码直链，CSDN 与知乎直接完成发布并返回文章链接。
+- **单平台独立发布**（推荐，互不干扰且只校验对应平台必填项）：
+  - 只发微信公众号：`wx_publish(article_dir="articles/<slug>", confirm=True)`（自动按需走官方接口同步草稿；个人号遇 `48001` 自动切网页点发表并返回 `verify_qr_url` 扫码直链）；
+  - 只发 CSDN：`csdn_publish(article_dir="articles/<slug>", confirm=True)`（自动按需传 `csdnimg` 图床、填标签专栏与无损封面建稿，确认后直接发表并返回文章 `url`）；
+  - 只发知乎专栏：`zhihu_publish(article_dir="articles/<slug>", confirm=True)`；
+- **多端联合发布**：`pub_publish(article_dir="articles/<slug>", platforms="wechat,csdn,zhihu", confirm=True)`。

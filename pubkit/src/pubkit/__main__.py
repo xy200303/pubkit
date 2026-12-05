@@ -19,13 +19,16 @@ from pathlib import Path
 from typing import Any
 
 from .server import (
+    csdn_publish,
     mcp,
     md_render,
     pub_publish,
     pub_status,
     pub_sync_drafts,
     wx_past_articles,
+    wx_publish,
     wx_sync_html,
+    zhihu_publish,
 )
 
 
@@ -134,7 +137,13 @@ def main() -> None:
     p_html.add_argument("--digest", default="")
     p_html.add_argument("--author", default="")
 
-    p_pub = sub.add_parser("publish", help="一键快速发表文章（未建稿或改稿后自动先同步草稿；默认预检，加 --confirm 正式发表）")
+    for sub_cmd, label in (("publish-wx", "微信公众号"), ("publish-csdn", "CSDN"), ("publish-zhihu", "知乎专栏")):
+        p_single = sub.add_parser(sub_cmd, help=f"单独一键同步并发表到{label}（默认预检，加 --confirm 正式发表）")
+        p_single.add_argument("article_dir")
+        p_single.add_argument("--confirm", action="store_true")
+        p_single.add_argument("--no-auto-sync", action="store_true")
+
+    p_pub = sub.add_parser("publish", help="多平台联合快速发表文章（单端可用 publish-wx / publish-csdn / publish-zhihu）")
     p_pub.add_argument("article_dir")
     p_pub.add_argument("--expect-title", default="", help="可选：额外核对期望标题（留空直接采用 meta.json 标题）")
     p_pub.add_argument("--platforms", default="wechat,csdn,zhihu")
@@ -175,6 +184,12 @@ def main() -> None:
                 )
             )
         )
+    if ns.cmd == "publish-wx":
+        raise SystemExit(_print_json(wx_publish(article_dir=ns.article_dir, confirm=ns.confirm, auto_sync=not ns.no_auto_sync)))
+    if ns.cmd == "publish-csdn":
+        raise SystemExit(_print_json(csdn_publish(article_dir=ns.article_dir, confirm=ns.confirm, auto_sync=not ns.no_auto_sync)))
+    if ns.cmd == "publish-zhihu":
+        raise SystemExit(_print_json(zhihu_publish(article_dir=ns.article_dir, confirm=ns.confirm, auto_sync=not ns.no_auto_sync)))
     if ns.cmd == "publish":
         raise SystemExit(
             _print_json(

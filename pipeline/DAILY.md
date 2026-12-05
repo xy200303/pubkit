@@ -39,7 +39,12 @@ Windows 下把 `./pubkit/pubkit` 替换为 `pubkit\pubkit.cmd`，参数一致：
 # 3. 一键同步三端草稿（也可加 --platforms csdn 只推单端）
 ./pubkit/pubkit sync articles/2026-12-04-demo
 
-# 4. 人工确认后一键正式发布（未同步或改过图文会自动先重同步草稿；不带 --confirm 仅输出预检单）
+# 4. 人工确认后单平台独立一键发布（未建稿或改过图文会自动先重同步草稿；不带 --confirm 仅输出预检单）
+./pubkit/pubkit publish-wx articles/2026-12-04-demo --confirm
+./pubkit/pubkit publish-csdn articles/2026-12-04-demo --confirm
+./pubkit/pubkit publish-zhihu articles/2026-12-04-demo --confirm
+
+# 或多端联合一键发布
 ./pubkit/pubkit publish articles/2026-12-04-demo --confirm
 ```
 

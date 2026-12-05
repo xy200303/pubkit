@@ -28,7 +28,16 @@ from pubkit.chart import render_chart
 from pubkit.env import WORKSPACE_ROOT, list_accounts, load_account
 from pubkit.image import crop_cover_16x9
 from pubkit.render import RenderError, render_wechat_html
-from pubkit.server import chart_render, diagram_render, md_render, page_capture, pub_publish, wx_past_articles
+from pubkit.server import (
+    chart_render,
+    csdn_publish,
+    diagram_render,
+    md_render,
+    page_capture,
+    pub_publish,
+    wx_past_articles,
+    wx_publish,
+)
 from pubkit.visual import build_precision_svg, capture_web_figure, render_diagram
 
 ROOT = WORKSPACE_ROOT
@@ -548,6 +557,27 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 saved_meta = json.loads((art / "meta.json").read_text(encoding="utf-8"))
                 self.assertTrue(saved_meta["platforms"]["csdn"]["published"])
                 self.assertEqual(saved_meta["platforms"]["csdn"]["published_url"], "https://blog.csdn.net/m0_mock/article/details/171900001")
+
+                # 3) 单平台独立工具（csdn_publish / wx_publish）互不干扰，且不会因其他平台未填专栏报错
+                art_csdn_only = self._make_sample_article(tmp / "csdn_only", account="geek_main", meta_overrides={"zhihu_column": ""})
+                call_order.clear()
+                csdn_res = csdn_publish(article_dir=str(art_csdn_only), confirm=True)
+                self.assertTrue(csdn_res["ok"])
+                self.assertEqual(csdn_res["platform"], "csdn")
+                self.assertEqual(csdn_res["url"], "https://blog.csdn.net/m0_mock/article/details/171900001")
+                self.assertEqual(call_order, ["csdn_sync", "csdn_pub"])
+
+                art_wx_only = self._make_sample_article(
+                    tmp / "wx_only",
+                    account="geek_main",
+                    meta_overrides={"csdn_category": "", "zhihu_column": ""},
+                )
+                call_order.clear()
+                wx_res = wx_publish(article_dir=str(art_wx_only), confirm=True)
+                self.assertTrue(wx_res["ok"])
+                self.assertEqual(wx_res["platform"], "wechat")
+                self.assertEqual(wx_res["verify_qr_url"], "https://mmbiz.qpic.cn/mmbiz_png/verify_qr/0")
+                self.assertEqual(call_order, ["wx_sync", "wx_pub_api", "wx_pub_browser"])
 
 
 if __name__ == "__main__":
