@@ -103,25 +103,26 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
     steps.append({"step": "click_publish", "ok": True})
     time.sleep(2.5)
 
-    for _ in range(2):
-        primary = js("""(()=>{const ds=[...document.querySelectorAll('.weui-desktop-dialog__wrp')]
-            .filter(d=>d.getBoundingClientRect().width>0);if(!ds.length)return JSON.stringify({ok:false});
+    # 弹窗是串联的：群发通知确认 → 未开启群发通知提示 → 可能还有原创/定时。
+    # 不同账号状态不同（群发次数用完时提示文案也变），所以按「继续发表 / 主按钮」逐个点掉。
+    for _ in range(4):
+        dlg = js("""(()=>{const ds=[...document.querySelectorAll('.weui-desktop-dialog__wrp')]
+            .filter(d=>d.getBoundingClientRect().width>0);
+            if(!ds.length)return JSON.stringify({open:false});
             const d=ds[ds.length-1];
-            const b=[...d.querySelectorAll('a,button')].find(x=>String(x.className).includes('btn_primary'));
-            if(!b)return JSON.stringify({ok:false});b.click();return JSON.stringify({ok:true,txt:(d.innerText||'').slice(0,30)})})()""")
-        if not (primary or {}).get("ok"):
+            const cont=[...d.querySelectorAll('a,button')].find(x=>/继续发表/.test((x.innerText||'').trim()));
+            const primary=[...d.querySelectorAll('a,button')].find(x=>String(x.className).includes('btn_primary'));
+            const target=cont||primary;
+            if(!target)return JSON.stringify({open:true,clicked:false,txt:(d.innerText||'').slice(0,40)});
+            target.click();
+            return JSON.stringify({open:true,clicked:true,kind:cont?'continue':'primary',
+                                   txt:(d.innerText||'').replace(/\s+/g,' ').slice(0,40)})})()""") or {}
+        if not dlg.get("open"):
             break
-        steps.append({"step": "confirm", "ok": True, "detail": (primary or {}).get("txt", "")})
+        steps.append({"step": "dialog", "ok": bool(dlg.get("clicked")), "detail": f"{dlg.get('kind','')} {dlg.get('txt','')}".strip()})
+        if not dlg.get("clicked"):
+            break
         time.sleep(2.5)
-
-    cont = js("""(()=>{const ds=[...document.querySelectorAll('.weui-desktop-dialog__wrp')]
-        .filter(d=>d.getBoundingClientRect().width>0);if(!ds.length)return JSON.stringify({ok:false});
-        const d=ds[ds.length-1];
-        const b=[...d.querySelectorAll('a,button')].find(x=>/继续发表/.test((x.innerText||'').trim()));
-        if(!b)return JSON.stringify({ok:false});b.click();return JSON.stringify({ok:true})})()""")
-    if (cont or {}).get("ok"):
-        steps.append({"step": "continue", "ok": True})
-        time.sleep(3)
 
     need_qr = js("(()=>JSON.stringify({qr:!!document.querySelector(\"img[src*=safeqrcode]\"),"
                  "done:/发表成功|已发表/.test(document.body.innerText)}))()") or {}
