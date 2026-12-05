@@ -53,6 +53,37 @@ def list_published(bp: BrowserPilot, cfg: AccountConfig, count: int = 30) -> lis
     return data.get("list") or []
 
 
+COMMENT_ENSURE_JS = """(()=>{
+  const title = document.querySelector('.js_comment_btn_title');
+  if (!title) return JSON.stringify({ok:false, reason:'no-comment-row'});
+  let row = title;
+  for (let i = 0; i < 6; i++) {
+    row = row.parentElement;
+    if (!row) break;
+    const inp = row.querySelector('input.weui-desktop-switch__input, input[type=checkbox]');
+    if (inp) {
+      const before = !!inp.checked;
+      if (!before) { inp.click(); }
+      return JSON.stringify({ok:true, before, after: !!inp.checked});
+    }
+  }
+  return JSON.stringify({ok:false, reason:'no-switch'});
+})()"""
+
+
+def ensure_comments_enabled(bp: BrowserPilot, tab: str) -> dict[str, Any]:
+    """确保草稿的「留言」开关是打开的。
+
+    个人号走网页发表时，留言默认可能是关的，而且「快捷私信」和留言互斥；
+    这里只负责把留言勾上，勾不上就如实返回原因，不硬来。
+    """
+    try:
+        info = bp.js_json(tab, COMMENT_ENSURE_JS) or {}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "reason": str(e)[:120]}
+    return info
+
+
 def open_draft_by_title(bp: BrowserPilot, cfg: AccountConfig, title: str) -> str:
     """在后台草稿箱里按标题打开草稿，返回编辑页 tab。"""
     tab = _mp_tab(bp, cfg)
@@ -94,6 +125,10 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
 
     got = js("(()=>JSON.stringify({title:(document.querySelector('#js_title, input[placeholder*=标题]')||{}).value||''}))()")
     steps.append({"step": "open", "ok": True, "detail": str(got)[:80]})
+
+    # 发表前确保「留言」是开启的（个人号网页发表时默认可能是关的）
+    cm = ensure_comments_enabled(bp, tab)
+    steps.append({"step": "comments", "ok": bool(cm.get("ok")), "detail": str(cm)[:80]})
 
     clicked = js("""(()=>{const b=[...document.querySelectorAll('a,button')]
         .find(x=>(x.innerText||'').trim()==='发表'&&x.getBoundingClientRect().width>0);
