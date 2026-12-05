@@ -75,7 +75,7 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 1. **`pub_status` 体检**：检查目标 `account`（`accounts/<id>.env`）的微信公众号官方接口连通性，以及 `BROWSERPILOT_ENV` 下 CSDN、知乎登录态与已有**分类专栏/收录专栏**列表；CSDN 或知乎掉登录就提醒用户扫码，**严禁尝试自动登录或绕过验证码**。
 2. **先立价值再动笔**：先读 `pipeline/WRITING.md`、`pipeline/SOURCES.md` 并加载 `deep-writing` 技能；动笔前必须回答「读者读完会带走什么」，避开该号历史 `history.json` 写过的题目。
 3. **建文章目录 `articles/YYYY-MM-DD-<slug>/`**（参考 `articles/_template/`）：
-   - `body.md`：唯一 Markdown 正文（不含一级标题，本地图片写相对路径 `images/xxx.png`，公式与表格按标准写）；
+   - `body.md`：唯一 Markdown 正文，**开头只放一句「题眼」引用块**（≤40 字，最锋利的那句话，不写「导读」标签、不列三四行）（不含一级标题，本地图片写相对路径 `images/xxx.png`，公式与表格按标准写）；
    - `meta.json`：**强制必填 `account`（绑定 `accounts/<account>.env`）、`csdn_category` 与 `zhihu_column`**（不设全局默认账号、不把专栏塞进 `.env`，缺项或串号直接硬拦截）。
 4. **高品味配图（加载 `visual-craft` 技能）**：
    - **一手原图优先**：论文实验图、开源架构图、官方评测表用 `page_capture` 或 `image_download` 截取原图并注明出处；
@@ -99,7 +99,7 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 
 ## 6. 质量红线（不可妥协）
 
-1. **事实可溯源**：每个数字、版本号、日期、引言都要有可核查原始链接；查不到就写「未证实」或删掉。
+1. **事实可溯源**：每个数字、版本号、日期、引言都要有可核查的原始出处（记在自己的笔记里）；**正文不列参考资料、不挂外链**，查不到就写「未证实」或删掉。
 2. **不编造**：不虚构数据、不虚构采访、不虚构「业内人士表示」。
 3. **署名与原创**：**正文末尾不加 AI 声明**；原创文章设 `original: true`。
 4. **绑号与绑专栏必填且不自动发布**：每篇 `meta.json` 必填 `account`、`csdn_category`、`zhihu_column`；`pub_publish` 只在人工明确同意后传 `confirm=True`。
