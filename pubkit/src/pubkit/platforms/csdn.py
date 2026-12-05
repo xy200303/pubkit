@@ -99,8 +99,16 @@ class CSDNBrowser:
         elif not article_id and "editor.csdn.net/md" not in self.current_url():
             self.bp.call("page_navigate", tabId=self.tab, url=target)
         elif not article_id and "articleId=" in self.current_url():
-            # 新文章不能覆盖旧草稿
-            self.bp.call("page_navigate", tabId=self.tab, url=MD_EDITOR_URL)
+            cur_title = (
+                self.bp.js_json(
+                    self.tab,
+                    "(()=>JSON.stringify(document.querySelector('input.article-bar__title,input[placeholder*=\"文章标题\"]')?.value||''))()",
+                )
+                or ""
+            ).strip()
+            # 若当前只是刚打开时自动生成的空白草稿（【无标题】），直接复用避免堆废稿；否则新开编辑页防覆盖旧文
+            if cur_title and cur_title not in ("【无标题】", "无标题"):
+                self.bp.call("page_navigate", tabId=self.tab, url=MD_EDITOR_URL)
 
         try:
             self.bp.call("page_wait_load", tabId=self.tab, timeout=25)
@@ -125,30 +133,34 @@ class CSDNBrowser:
 
     def list_categories(self) -> list[str]:
         """读取当前账号已有的分类专栏列表。"""
-        # 优先调同源创作台分类接口，失败再从发布抽屉 DOM 读取
-        try:
-            res = self.bp.call(
-                "page_fetch",
-                tabId=self.tab,
-                url="https://bizapi.csdn.net/blog-console-api/v3/editor/getBaseInfo",
-                method="GET",
-            )
-            body_raw = res.get("body") or res.get("text") or ""
-            if body_raw:
-                parsed = json.loads(body_raw) if isinstance(body_raw, str) else body_raw
-                cats = ((parsed.get("data") or {}).get("categorize") or (parsed.get("data") or {}).get("categories") or [])
-                names = [str(c.get("title") or c.get("name") or "").strip() for c in cats if isinstance(c, dict)]
-                names = [n for n in names if n]
-                if names:
-                    return names
-        except Exception:  # noqa: BLE001
-            pass
+        if "editor.csdn.net/md" not in self.current_url():
+            try:
+                self.open_editor()
+            except Exception:  # noqa: BLE001
+                pass
 
         dom_cats = self.bp.js_json(
             self.tab,
-            "(()=>{const items=[...document.querySelectorAll('#tagList label,.tag__options-list label,.categorize-list label')]"
-            ".map(e=>(e.innerText||'').trim()).filter(Boolean);return JSON.stringify([...new Set(items)])})()",
+            "(()=>JSON.stringify([...new Set([...document.querySelectorAll('label.tag__option-label,#tagList label,.categorize-list label')]"
+            ".map(e=>(e.textContent||'').trim()).filter(Boolean))]))()",
         )
+        if isinstance(dom_cats, list) and dom_cats:
+            return dom_cats
+
+        # 打开发布弹窗挂载专栏列表后读取，再关闭弹窗
+        opened_modal = self.bp.js_json(
+            self.tab,
+            "(()=>{if(document.querySelector('.modal__inner-2'))return false;"
+            "const b=document.querySelector('button.btn-publish');if(b){b.click();return true}return false})()",
+        )
+        if opened_modal:
+            time.sleep(0.6)
+            dom_cats = self.bp.js_json(
+                self.tab,
+                "(()=>JSON.stringify([...new Set([...document.querySelectorAll('label.tag__option-label')]"
+                ".map(e=>(e.textContent||'').trim()).filter(Boolean))]))()",
+            )
+            self._dismiss_popups()
         return dom_cats if isinstance(dom_cats, list) else []
 
     def upload_inline_image(self, path: Path) -> str:
@@ -167,24 +179,35 @@ class CSDNBrowser:
             or []
         )
 
-        # 确保图片文件上传 input 已挂载（若未挂载先点工具栏「图片」按钮）
+        # StackEdit 工具栏按钮在编辑区未聚焦时处于 disabled 状态，必须先点击聚焦 pre.editor__inner 再点「图片」按钮
         has_input = self.bp.js_json(
             self.tab,
-            "(()=>JSON.stringify(!!document.querySelector('input#import-markdown-file-input,input.uploadPicture,input[type=\"file\"][accept*=\"image\"]')))()",
+            "(()=>JSON.stringify(!!document.querySelector('.uploadPicture input[type=\"file\"]')))()",
         )
         if not has_input:
+            try:
+                self.bp.call("page_click", tabId=self.tab, selector='pre.editor__inner, [contenteditable="true"].editor__inner')
+            except BPError:
+                self.bp.js_json(self.tab, "(()=>{document.querySelector('pre.editor__inner')?.focus();return true})()")
+            time.sleep(0.25)
             self.bp.js_json(
                 self.tab,
-                "(()=>{const btn=[...document.querySelectorAll('.navigation-bar__button,button,span')]"
-                ".find(e=>/图片/.test(e.title||e.getAttribute('aria-label')||e.innerText||''));"
-                "if(btn)btn.click();return !!btn})()",
+                "(()=>{const btn=[...document.querySelectorAll('.navigation-bar__button,button')]"
+                ".find(e=>/图片/.test(e.getAttribute('data-title')||e.title||e.getAttribute('aria-label')||''));"
+                "if(btn){btn.removeAttribute('disabled');btn.click();return true}return false})()",
             )
-            time.sleep(0.5)
+            self.bp.wait_js(
+                self.tab,
+                "(()=>JSON.stringify(!!document.querySelector('.uploadPicture input[type=\"file\"]')))()",
+                timeout=10,
+                interval=0.3,
+                desc="CSDN 图片上传框挂载",
+            )
 
         self.bp.call(
             "page_upload",
             tabId=self.tab,
-            selector='input.uploadPicture, input[type="file"][accept*="image"]',
+            selector='.uploadPicture input[type="file"]',
             paths=[str(path.resolve())],
         )
 
@@ -206,30 +229,37 @@ class CSDNBrowser:
 
     def set_title_and_markdown(self, title: str, markdown: str) -> dict[str, Any]:
         title_sel = 'input.article-bar__title, input[placeholder*="文章标题"]'
-        self.bp.call("page_click", tabId=self.tab, selector=title_sel)
-        self.bp.call("page_key", tabId=self.tab, shortcut="ctrl+a")
-        self.bp.call("page_type", tabId=self.tab, selector=title_sel, text=title[:100], entry="paste")
-
+        clean_t = title[:100].strip()
         got_title = (
             self.bp.js_json(
                 self.tab,
-                f"(()=>JSON.stringify(document.querySelector({json.dumps(title_sel)})?.value||''))()",
+                "(()=>{const inp=document.querySelector(%s);if(!inp)return JSON.stringify('');"
+                "inp.focus();"
+                "const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
+                "setter.call(inp,%s);"
+                "inp.dispatchEvent(new Event('input',{bubbles:true}));"
+                "inp.dispatchEvent(new Event('change',{bubbles:true}));"
+                "return JSON.stringify(inp.value||'')})()"
+                % (json.dumps(title_sel), json.dumps(clean_t, ensure_ascii=False)),
             )
             or ""
         )
-        if got_title.strip() != title[:100].strip():
+        if str(got_title).strip() != clean_t:
             raise CSDNError(f"CSDN 标题写入校验失败：{got_title!r}")
 
-        # 清空并注入 Markdown 源码区（StackEdit pre.editor__inner）
-        body_sel = 'pre.editor__inner, [contenteditable="true"].editor__inner'
-        self.bp.call("page_click", tabId=self.tab, selector=body_sel)
+        # 清空并注入 Markdown 源码区（先全选 delete 彻底清空旧文防止重入翻倍，再一次性 insertText 写入）
         self.bp.js_json(
             self.tab,
             "(()=>{const el=document.querySelector('pre.editor__inner,[contenteditable=\"true\"].editor__inner');"
-            "if(!el)return false;el.focus();const r=document.createRange();r.selectNodeContents(el);"
-            "const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('delete');return true})()",
+            "if(!el)return false;el.focus();"
+            "const s=window.getSelection();const r=document.createRange();"
+            "r.selectNodeContents(el);s.removeAllRanges();s.addRange(r);"
+            "document.execCommand('delete');"
+            "if((el.innerText||'').trim().length>0){el.textContent='';}"
+            "el.focus();"
+            "document.execCommand('insertText',false,%s);"
+            "return true})()" % json.dumps(markdown, ensure_ascii=False),
         )
-        self.bp.call("page_type", tabId=self.tab, selector=body_sel, text=markdown, entry="paste")
 
         min_len = max(10, min(80, len(markdown) // 4))
         preview_stats = self.bp.wait_js(
@@ -276,103 +306,152 @@ class CSDNBrowser:
         original: bool = True,
     ) -> None:
         """打开发布设置抽屉，填入必填标签、必填分类专栏、摘要、封面与原创类型。"""
-        if not self.bp.click_js(self.tab, "e=>(e.innerText||'').trim()==='发布文章'"):
-            self.bp.click_text(self.tab, "发布文章")
+        if not self.bp.js_json(self.tab, "(()=>JSON.stringify(!!document.querySelector('.modal__inner-2')))()"):
+            if not self.bp.click_js(self.tab, "e=>e.matches&&e.matches('button.btn-publish')"):
+                if not self.bp.click_js(self.tab, "e=>(e.innerText||'').trim()==='发布文章'"):
+                    self.bp.click_text(self.tab, "发布文章")
 
         self.bp.wait_js(
             self.tab,
-            "(()=>JSON.stringify([...document.querySelectorAll('.modal__inner-2,.el-dialog,.publish-modal,div')]"
+            "(()=>JSON.stringify([...document.querySelectorAll('.modal__inner-2,.el-dialog,.publish-modal')]"
             ".some(e=>e.getBoundingClientRect().width>300&&/文章标签|分类专栏/.test(e.innerText||''))))()",
             timeout=15,
             desc="CSDN 发布设置弹窗",
         )
-        time.sleep(0.6)
+        time.sleep(0.5)
 
-        # 1) 文章标签（最多 5 个）
-        for tag in tags[:5]:
-            tag_clean = str(tag).strip()
-            if not tag_clean:
-                continue
-            already = self.bp.js_json(
+        # 1) 文章标签（最多 5 个；仅当有未添加标签时才点开浮层，添加后关闭浮层避免遮挡）
+        clean_tags = [str(t).strip() for t in tags[:5] if str(t).strip()]
+        existing_tags = set(
+            self.bp.js_json(
                 self.tab,
-                "(()=>JSON.stringify([...document.querySelectorAll('.mark_selection_box span,.el-tag')]"
-                ".some(e=>(e.innerText||'').replace('×','').trim()===%s)))()" % json.dumps(tag_clean, ensure_ascii=False),
+                "(()=>JSON.stringify([...document.querySelectorAll('.modal__inner-2 .tag__name,.modal__inner-2 .el-tag')]"
+                ".map(e=>(e.textContent||'').replace('×','').trim()).filter(Boolean)))()",
             )
-            if already:
-                continue
-            self.bp.click_js(self.tab, "e=>/添加文章标签/.test((e.innerText||'').trim())")
-            time.sleep(0.3)
-            inp_sel = '.mark_selection_box input, input[placeholder*="标签"], input[placeholder*="搜索"]'
-            try:
-                self.bp.call("page_type", tabId=self.tab, selector=inp_sel, text=tag_clean, entry="paste")
-                time.sleep(0.3)
-                self.bp.call("page_key", tabId=self.tab, shortcut="enter")
-                time.sleep(0.3)
-            except BPError:
-                pass
-        # 关闭标签浮层
-        try:
-            self.bp.call("page_key", tabId=self.tab, shortcut="escape")
-        except BPError:
-            pass
+            or []
+        )
+        missing_tags = [t for t in clean_tags if t not in existing_tags]
+        if missing_tags:
+            self.bp.click_js(self.tab, "e=>e.matches&&e.matches('button.tag__btn-tag')&&/添加文章标签/.test(e.innerText||'')")
+            time.sleep(0.4)
+            inp_sel = 'input[placeholder*="Enter键入"], input[placeholder*="自定义标签"], .mark_selection_box input'
+            for tag_clean in missing_tags:
+                try:
+                    self.bp.call("page_click", tabId=self.tab, selector=inp_sel)
+                    self.bp.call("page_key", tabId=self.tab, shortcut="ctrl+a")
+                    self.bp.call("page_type", tabId=self.tab, selector=inp_sel, text=tag_clean, entry="paste")
+                    time.sleep(0.25)
+                    self.bp.call("page_key", tabId=self.tab, shortcut="enter")
+                    time.sleep(0.3)
+                except BPError:
+                    pass
+            self.bp.js_json(
+                self.tab,
+                "(()=>{const b=document.querySelector('.mark_selection_box button.modal__close-button');"
+                "if(b)b.click();return !!b})()",
+            )
+            time.sleep(0.25)
+            # 若关闭标签浮层误关了外层弹窗则重新打开
+            if not self.bp.js_json(self.tab, "(()=>JSON.stringify(!!document.querySelector('.modal__inner-2')))()"):
+                self.bp.click_js(self.tab, "e=>e.matches&&e.matches('button.btn-publish')")
+                time.sleep(0.5)
 
-        # 2) 强制必填分类专栏（已存在则勾选，不存在则在「新建分类专栏」创建并勾选）
+        # 2) 强制必填分类专栏（优先在 label.tag__option-label 中勾选已有专栏；不存在则点「新建分类专栏」创建）
         cat_clean = category.strip()
         checked = self.bp.js_json(
             self.tab,
             "(()=>{const target=%s;"
-            "const labels=[...document.querySelectorAll('label,.el-checkbox')]"
-            ".filter(e=>e.getBoundingClientRect().width>0&&(e.innerText||'').trim()===target);"
-            "if(!labels.length)return JSON.stringify(false);"
-            "const lb=labels[0];const cb=lb.querySelector('input[type=checkbox]');"
-            "if(cb&&!cb.checked)lb.click();else if(!cb)lb.click();"
+            "const lb=[...document.querySelectorAll('label.tag__option-label,.categorize-list label')]"
+            ".find(e=>(e.textContent||'').trim()===target);"
+            "if(!lb)return JSON.stringify(false);"
+            "const cb=lb.querySelector('input[type=checkbox]');"
+            "if(cb){if(!cb.checked)cb.click();}else{lb.click();}"
             "return JSON.stringify(true)})()" % json.dumps(cat_clean, ensure_ascii=False),
         )
         if not checked:
-            # 尝试点击「新建分类专栏」直接创建该专栏
-            created = self.bp.click_js(self.tab, "e=>/新建分类专栏/.test((e.innerText||'').trim())")
+            created = self.bp.click_js(
+                self.tab,
+                "e=>e.matches&&e.matches('button.tag__btn-tag')&&/新建分类专栏/.test(e.innerText||'')",
+            )
             if created:
                 time.sleep(0.4)
-                cat_inp = 'input[placeholder*="分类专栏"], .tag__item-box input'
-                self.bp.call("page_type", tabId=self.tab, selector=cat_inp, text=cat_clean, entry="paste")
-                self.bp.call("page_key", tabId=self.tab, shortcut="enter")
-                time.sleep(0.6)
+                typed_new = self.bp.js_json(
+                    self.tab,
+                    "(()=>{const v=%s;"
+                    "const inp=[...document.querySelectorAll('.modal__inner-2 .tag__box input, .modal__inner-2 input')]"
+                    ".find(e=>/分类专栏|最多选择/.test(e.placeholder||e.parentElement?.innerText||''));"
+                    "if(!inp)return JSON.stringify(false);"
+                    "inp.focus();inp.value=v;"
+                    "inp.dispatchEvent(new Event('input',{bubbles:true}));"
+                    "inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));"
+                    "inp.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));"
+                    "return JSON.stringify(true)})()" % json.dumps(cat_clean, ensure_ascii=False),
+                )
+                if not typed_new:
+                    try:
+                        cat_inp = '.modal__inner-2 .tag__box input, input[placeholder*="分类专栏"]'
+                        self.bp.call("page_type", tabId=self.tab, selector=cat_inp, text=cat_clean, entry="paste")
+                        self.bp.call("page_key", tabId=self.tab, shortcut="enter")
+                    except BPError:
+                        avail = self.list_categories()
+                        raise CSDNError(f"未能在 CSDN 发布框勾选或新建分类专栏《{cat_clean}》（当前已有专栏：{avail}）")
+                time.sleep(0.5)
             else:
                 avail = self.list_categories()
-                raise CSDNError(f"未能在 CSDN 发布框勾选或新建分类专栏《{cat_clean}》（当前可见专栏：{avail}）")
+                raise CSDNError(f"未能在 CSDN 发布框勾选分类专栏《{cat_clean}》（当前已有专栏：{avail}）")
 
         # 3) 摘要（≤256 字）
         if digest:
             self.bp.js_json(
                 self.tab,
-                "(()=>{const ta=[...document.querySelectorAll('textarea')]"
-                ".find(e=>e.getBoundingClientRect().width>150&&/摘要/.test(e.placeholder||e.parentElement?.innerText||''));"
+                "(()=>{const ta=document.querySelector('.modal__inner-2 .txt-desc textarea, .modal__inner-2 textarea.el-textarea__inner')||"
+                "[...document.querySelectorAll('textarea')].find(e=>e.getBoundingClientRect().width>150&&/摘要|256/.test(e.placeholder||e.parentElement?.innerText||''));"
                 "if(!ta)return false;ta.focus();ta.value=%s;"
                 "ta.dispatchEvent(new Event('input',{bubbles:true}));return true})()"
                 % json.dumps(digest[:256], ensure_ascii=False),
             )
 
-        # 4) 封面上传（适配 16:9）
+        # 4) 封面上传（适配 16:9；注意右侧正文候选缩略图也是 csdnimg，必须以「从本地上传」按钮是否仍可见判断）
         if cover_path and cover_path.exists():
-            cov_16x9 = crop_cover_16x9(cover_path, cover_path.parent / ".cover-csdn-16x9.png")
-            try:
-                self.bp.call(
-                    "page_upload",
-                    tabId=self.tab,
-                    selector='.cover-upload input[type="file"], .el-upload input[type="file"]',
-                    paths=[cov_16x9],
+            need_cov = bool(
+                self.bp.js_json(
+                    self.tab,
+                    "(()=>{const u=document.querySelector('.modal__inner-2 .upload-img-box');"
+                    "return JSON.stringify(!!u&&u.getBoundingClientRect().width>20&&/从本地上传/.test(u.innerText||''))})()",
                 )
-                time.sleep(2.0)
-                self.bp.click_js(self.tab, "e=>['确认','确定','完成'].includes((e.innerText||'').trim())")
-                time.sleep(0.8)
-            except BPError:
-                pass
+            )
+            if need_cov:
+                cov_16x9 = crop_cover_16x9(cover_path, cover_path.parent / ".cover-csdn-16x9.png")
+                try:
+                    self.bp.call(
+                        "page_upload",
+                        tabId=self.tab,
+                        selector='.modal__inner-2 input.el-upload__input, .cover-upload input[type="file"]',
+                        paths=[cov_16x9],
+                    )
+                    self.bp.wait_js(
+                        self.tab,
+                        "(()=>JSON.stringify([...document.querySelectorAll('a,button,div,span')]"
+                        ".some(e=>e.children.length===0&&e.getBoundingClientRect().width>20&&(e.innerText||'').trim()==='确认上传')))()",
+                        timeout=12,
+                        interval=0.3,
+                        desc="CSDN 封面裁剪确认框",
+                    )
+                    self.bp.js_json(
+                        self.tab,
+                        "(()=>{const b=[...document.querySelectorAll('a,button,div,span')]"
+                        ".filter(e=>e.children.length===0&&e.getBoundingClientRect().width>20&&(e.innerText||'').trim()==='确认上传').pop();"
+                        "if(b)b.click();return !!b})()",
+                    )
+                    time.sleep(2.0)
+                except BPError:
+                    pass
 
-        # 5) 原创单选
+        # 5) 原创单选（label.lab-switch）
         target_type = "原创" if original else "转载"
         self.bp.js_json(
             self.tab,
-            "(()=>{const lb=[...document.querySelectorAll('label,.el-radio')]"
+            "(()=>{const lb=[...document.querySelectorAll('.modal__inner-2 label.lab-switch,.modal__inner-2 label,.el-radio')]"
             ".find(e=>e.getBoundingClientRect().width>0&&(e.innerText||'').trim()===%s);"
             "if(lb){lb.click();return true}return false})()" % json.dumps(target_type, ensure_ascii=False),
         )
@@ -514,9 +593,13 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
         original=bool(meta.get("original", True)),
     )
 
-    # 点击弹窗底部确认「发布文章」按钮（取最后一个匹配按钮，即弹窗内提交钮）
-    if not cb.bp.click_js(cb.tab, "e=>(e.innerText||'').trim()==='发布文章'", last=True):
-        raise CSDNError("未能点击 CSDN 弹窗内的最终「发布文章」确认按钮")
+    # 点击弹窗底部确认「发布文章」红色主按钮（button.btn-b-red）
+    if not cb.bp.click_js(
+        cb.tab,
+        "e=>e.matches&&e.matches('.modal__inner-2 button.btn-b-red')&&(e.innerText||'').trim()==='发布文章'",
+    ):
+        if not cb.bp.click_js(cb.tab, "e=>(e.innerText||'').trim()==='发布文章'", last=True):
+            raise CSDNError("未能点击 CSDN 弹窗内的最终「发布文章」确认按钮")
 
     cb.bp.wait_js(
         cb.tab,

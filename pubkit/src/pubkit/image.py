@@ -229,29 +229,32 @@ def build_diagram_prompt(nodes: list[dict], edges: list[dict], direction: str = 
 
 
 def crop_cover_16x9(cover_path: str | Path, out_path: str | Path | None = None) -> str:
-    """将 21:9 宽幅封面安全适配为 16:9（居中裁切），供知乎题图与 CSDN 封面使用。"""
-    from PIL import Image
+    """将 21:9 宽幅封面无损适配为 16:9（1600x900）：宽幅图采用边缘柔化延展上下留白，绝不裁掉左右两侧标题文字。"""
+    from PIL import Image, ImageFilter
 
     src = Path(cover_path)
     if not src.exists():
         raise ImageError(f"封面不存在：{src}")
-    with Image.open(src) as im:
+    with Image.open(src) as raw_im:
+        im = raw_im.convert("RGB")
         w, h = im.size
-        target_ratio = 16 / 9
+        target_w, target_h = 1600, 900
+        target_ratio = target_w / target_h
         cur_ratio = w / max(h, 1)
-        if abs(cur_ratio - target_ratio) <= 0.12:
+        if abs(cur_ratio - target_ratio) <= 0.08:
             return str(src)
         dest = Path(out_path) if out_path else src.with_name(f"{src.stem}-16x9{src.suffix}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         if cur_ratio > target_ratio:
-            new_w = int(round(h * target_ratio))
-            left = max(0, (w - new_w) // 2)
-            cropped = im.crop((left, 0, left + new_w, h))
+            bg = im.resize((target_w, target_h), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(radius=32))
+            fg_h = max(1, int(round(target_w / cur_ratio)))
+            fg = im.resize((target_w, fg_h), Image.Resampling.LANCZOS)
+            bg.paste(fg, (0, (target_h - fg_h) // 2))
+            bg.save(dest)
         else:
             new_h = int(round(w / target_ratio))
             top = max(0, (h - new_h) // 2)
-            cropped = im.crop((0, top, w, top + new_h))
-        cropped.save(dest)
+            im.crop((0, top, w, top + new_h)).resize((target_w, target_h), Image.Resampling.LANCZOS).save(dest)
         return str(dest)
 
 
