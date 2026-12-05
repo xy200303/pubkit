@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ..adapt import adapt_for_wechat, extract_local_images, resolve_article_custom_css
+from ..adapt import adapt_for_wechat, extract_local_images, resolve_article_custom_css, strip_foreign_blocks
 from ..cache import get_cached_image, set_cached_image
 from ..env import AccountConfig
 from ..render import save_rendered_html
@@ -168,6 +168,11 @@ def api_upload_cover(cfg: AccountConfig, path: Path, force: bool = False) -> str
     return mid
 
 
+def _is_comment_privilege_error(err: Exception) -> bool:
+    msg = str(err).lower()
+    return any(tok in msg for tok in ("88000", "48001", "comment", "留言"))
+
+
 def _build_article_payload(
     title: str,
     html: str,
@@ -175,6 +180,8 @@ def _build_article_payload(
     digest: str,
     thumb_media_id: str,
     source_url: str = "",
+    open_comment: bool = True,
+    only_fans_comment: bool = False,
 ) -> dict[str, Any]:
     article: dict[str, Any] = {
         "title": title,
@@ -182,8 +189,8 @@ def _build_article_payload(
         "digest": digest[:120] if digest else "",
         "content": html,
         "thumb_media_id": thumb_media_id,
-        "need_open_comment": 0,
-        "only_fans_can_comment": 0,
+        "need_open_comment": 1 if open_comment else 0,
+        "only_fans_can_comment": 1 if (open_comment and only_fans_comment) else 0,
     }
     if source_url:
         article["content_source_url"] = source_url
@@ -198,9 +205,20 @@ def api_add_draft(
     digest: str,
     thumb_media_id: str,
     source_url: str = "",
+    open_comment: bool = True,
+    only_fans_comment: bool = False,
 ) -> str:
-    article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url)
-    data = _api_post_json(cfg, "/cgi-bin/draft/add", {"articles": [article]})
+    article = _build_article_payload(
+        title, html, author, digest, thumb_media_id, source_url, open_comment, only_fans_comment
+    )
+    try:
+        data = _api_post_json(cfg, "/cgi-bin/draft/add", {"articles": [article]})
+    except WeChatError as e:
+        if open_comment and _is_comment_privilege_error(e):
+            article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url, False, False)
+            data = _api_post_json(cfg, "/cgi-bin/draft/add", {"articles": [article]})
+        else:
+            raise
     mid = str(data.get("media_id") or "")
     if not mid:
         raise WeChatError(f"官方新增草稿接口未返回 media_id：{data}")
@@ -217,13 +235,28 @@ def api_update_draft(
     thumb_media_id: str,
     source_url: str = "",
     index: int = 0,
+    open_comment: bool = True,
+    only_fans_comment: bool = False,
 ) -> None:
-    article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url)
-    _api_post_json(
-        cfg,
-        "/cgi-bin/draft/update",
-        {"media_id": media_id, "index": index, "articles": article},
+    article = _build_article_payload(
+        title, html, author, digest, thumb_media_id, source_url, open_comment, only_fans_comment
     )
+    try:
+        _api_post_json(
+            cfg,
+            "/cgi-bin/draft/update",
+            {"media_id": media_id, "index": index, "articles": article},
+        )
+    except WeChatError as e:
+        if open_comment and _is_comment_privilege_error(e):
+            article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url, False, False)
+            _api_post_json(
+                cfg,
+                "/cgi-bin/draft/update",
+                {"media_id": media_id, "index": index, "articles": article},
+            )
+        else:
+            raise
 
 
 def api_get_draft(cfg: AccountConfig, media_id: str) -> dict[str, Any]:
@@ -290,6 +323,8 @@ def api_upsert_draft(
     cover_path: Path,
     source_url: str = "",
     preferred_media_id: str = "",
+    open_comment: bool = True,
+    only_fans_comment: bool = False,
 ) -> dict[str, Any]:
     """纯官方接口幂等建稿/改稿：已有同名或指定 media_id 草稿则原地 update，清理同名多余副本并拉取 tempkey 预览链接。"""
     require_api(cfg)
@@ -315,6 +350,8 @@ def api_upsert_draft(
                     digest=digest,
                     thumb_media_id=t_mid,
                     source_url=source_url,
+                    open_comment=open_comment,
+                    only_fans_comment=only_fans_comment,
                 )
                 return target_mid, "api:updated"
             except WeChatError as err:
@@ -328,6 +365,8 @@ def api_upsert_draft(
             digest=digest,
             thumb_media_id=t_mid,
             source_url=source_url,
+            open_comment=open_comment,
+            only_fans_comment=only_fans_comment,
         )
         return new_mid, "api:added"
 
@@ -418,7 +457,7 @@ def sync_draft(
     render_dir = article_dir / "render"
 
     custom_html_file = article_dir / "wechat.html"
-    local_imgs = extract_local_images(body, article_dir)
+    local_imgs = extract_local_images(strip_foreign_blocks(body, "wechat"), article_dir)
     if custom_html_file.is_file():
         raw_custom = custom_html_file.read_text(encoding="utf-8")
         for m_src in re.finditer(r'src=["\']([^"\']+)["\']', raw_custom):
@@ -470,6 +509,8 @@ def sync_draft(
         cover_path=cover_path,
         source_url=sources[0] if sources else "",
         preferred_media_id=preferred_mid,
+        open_comment=bool(meta.get("open_comment", True)),
+        only_fans_comment=bool(meta.get("only_fans_comment", False)),
     )
     media_id = up["media_id"]
     preview_url = up["preview_url"]
@@ -573,7 +614,7 @@ def sync_html_draft(
     }
 
 
-def publish_draft(_bp: Any, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str) -> dict[str, Any]:
+def publish_draft(_bp: Any, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str, body: str = "") -> dict[str, Any]:
     require_api(cfg)
     prev = ((meta.get("platforms") or {}).get("wechat") or {})
     media_id = str(prev.get("media_id") or prev.get("draft_id") or "").strip()
