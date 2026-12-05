@@ -720,6 +720,7 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
                 "screenshot_url": res.get("screenshot_url") or "",
                 "preview_qr": res.get("preview_qr") or "",
                 "preview_qr_url": res.get("preview_qr_url") or "",
+                "cover_hash": res.get("cover_hash") or "",
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             if plat == "wechat" and res.get("style"):

@@ -322,6 +322,7 @@ class CSDNBrowser:
         digest: str,
         cover_path: Path | None,
         original: bool = True,
+        replace_cover: bool = False,
     ) -> None:
         """打开发布设置抽屉，填入必填标签、必填分类专栏、摘要、封面与原创类型。"""
         if not self.bp.js_json(self.tab, "(()=>JSON.stringify(!!document.querySelector('.modal__inner-2')))()"):
@@ -429,8 +430,18 @@ class CSDNBrowser:
                 % json.dumps(digest[:256], ensure_ascii=False),
             )
 
-        # 4) 封面上传（适配 16:9；注意右侧正文候选缩略图也是 csdnimg，必须以「从本地上传」按钮是否仍可见判断）
+        # 4) 封面上传（适配 16:9；若本地封面哈希已更新，先点 a.btn-remove-coverimg 清掉旧封面再重传）
         if cover_path and cover_path.exists():
+            if replace_cover:
+                removed = bool(
+                    self.bp.js_json(
+                        self.tab,
+                        "(()=>{const rm=document.querySelector('.modal__inner-2 a.btn-remove-coverimg');"
+                        "if(rm){rm.click();return true}return false})()",
+                    )
+                )
+                if removed:
+                    time.sleep(0.5)
             need_cov = bool(
                 self.bp.js_json(
                     self.tab,
@@ -521,6 +532,13 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
 
     prev_state = ((meta.get("platforms") or {}).get("csdn") or {})
     article_id = str(prev_state.get("draft_id") or "")
+    import hashlib
+    cur_cover_hash = (
+        hashlib.sha256(cover_path.read_bytes()).hexdigest()[:16]
+        if (cover_path and cover_path.is_file())
+        else ""
+    )
+    replace_cover = bool(cur_cover_hash and cur_cover_hash != str(prev_state.get("cover_hash") or ""))
 
     cb = CSDNBrowser(bp, cfg)
     cb.open_editor(article_id=article_id)
@@ -556,6 +574,7 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
         digest=digest,
         cover_path=cover_path,
         original=bool(meta.get("original", True)),
+        replace_cover=replace_cover,
     )
     steps.append(f"category:{category}")
 
@@ -576,6 +595,7 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
         "draft_id": article_id,
         "edit_url": edit_url,
         "category": category,
+        "cover_hash": cur_cover_hash,
         "markdown_path": str(md_out),
         "screenshot": shot_path,
         "steps": steps,
