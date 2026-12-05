@@ -5,6 +5,7 @@
    - pubkit status [--platforms wechat,csdn,zhihu]
    - pubkit render articles/<slug>
    - pubkit sync articles/<slug> [--platforms wechat,csdn,zhihu]
+   - pubkit verify articles/<slug>
    - pubkit publish articles/<slug> --expect-title "标题" [--platforms ...] [--confirm]
    - pubkit tools
    - pubkit call <tool_name> [key=val ...] [--json-file args.json]
@@ -25,6 +26,7 @@ from .server import (
     pub_publish,
     pub_status,
     pub_sync_drafts,
+    pub_verify_article,
     wx_past_articles,
     wx_publish,
     wx_sync_html,
@@ -129,6 +131,9 @@ def main() -> None:
     p_sync.add_argument("article_dir")
     p_sync.add_argument("--platforms", default="wechat,csdn,zhihu")
 
+    p_verify = sub.add_parser("verify", help="发前自检：配图与封面是否齐全、草稿是否落后于本地改动")
+    p_verify.add_argument("article_dir")
+
     p_html = sub.add_parser("sync-html", help="将自定义内联 HTML 文件通过官方接口零损同步至指定公众号草稿箱")
     p_html.add_argument("html_path")
     p_html.add_argument("--account", required=True)
@@ -171,6 +176,8 @@ def main() -> None:
         raise SystemExit(_print_json(md_render(article_dir=ns.article_dir)))
     if ns.cmd == "sync":
         raise SystemExit(_print_json(pub_sync_drafts(article_dir=ns.article_dir, platforms=ns.platforms)))
+    if ns.cmd == "verify":
+        raise SystemExit(_print_json(pub_verify_article(article_dir=ns.article_dir)))
     if ns.cmd == "sync-html":
         raise SystemExit(
             _print_json(
