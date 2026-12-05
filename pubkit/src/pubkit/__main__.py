@@ -24,6 +24,7 @@ from .server import (
     pub_publish,
     pub_status,
     pub_sync_drafts,
+    wx_sync_html,
 )
 
 
@@ -124,6 +125,14 @@ def main() -> None:
     p_sync.add_argument("article_dir")
     p_sync.add_argument("--platforms", default="wechat,csdn,zhihu")
 
+    p_html = sub.add_parser("sync-html", help="将自定义内联 HTML 文件直接粘贴同步至指定公众号草稿箱")
+    p_html.add_argument("html_path")
+    p_html.add_argument("--account", required=True)
+    p_html.add_argument("--title", required=True)
+    p_html.add_argument("--cover", default="")
+    p_html.add_argument("--digest", default="")
+    p_html.add_argument("--author", default="")
+
     p_pub = sub.add_parser("publish", help="发表已同步草稿（默认预检，加 --confirm 正式发表）")
     p_pub.add_argument("article_dir")
     p_pub.add_argument("--expect-title", required=True)
@@ -145,6 +154,19 @@ def main() -> None:
         raise SystemExit(_print_json(md_render(article_dir=ns.article_dir)))
     if ns.cmd == "sync":
         raise SystemExit(_print_json(pub_sync_drafts(article_dir=ns.article_dir, platforms=ns.platforms)))
+    if ns.cmd == "sync-html":
+        raise SystemExit(
+            _print_json(
+                wx_sync_html(
+                    account=ns.account,
+                    title=ns.title,
+                    html_path=ns.html_path,
+                    cover=ns.cover,
+                    digest=ns.digest,
+                    author=ns.author,
+                )
+            )
+        )
     if ns.cmd == "publish":
         raise SystemExit(
             _print_json(

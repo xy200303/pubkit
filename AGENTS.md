@@ -21,7 +21,7 @@ README.md                 # 快速上手说明
 accounts/                 # 多账号配置：一账号矩阵一份 <id>.env（绑定独立 BROWSERPILOT_ENV，不入库）
 .agents/
   plugins/pubkit/         # 自动挂载 pubkit MCP 服务
-  skills/                 # 三个零水分内置技能（deep-writing / visual-craft / multi-platform-publisher）
+  skills/                 # 四个正交内置技能（deep-writing / visual-craft / generate-wechat-theme / multi-platform-publisher）
 pubkit/                   # 标准 src/ 布局 Python 包（MCP + CLI 服务，跨 Windows / macOS / Linux）
   pyproject.toml          # PEP 621 标准项目定义
   pubkit / pubkit.cmd     # 免安装跨平台启动器
@@ -36,16 +36,18 @@ pubkit/                   # 标准 src/ 布局 Python 包（MCP + CLI 服务，�
     image.py / render.py  # AI 封面生图、比例裁切与公众号样式渲染
     platforms/            # wechat.py / csdn.py / zhihu.py 三端驱动
   tests/                  # 单元测试
-libs/wxmd/                # 微信公众号 13 套主题 CSS 内联渲染器
 pipeline/
   WRITING.md              # 写作总纲：读者价值试金石 + 优美汉语文气 + 去 AI 味准则
   SOURCES.md              # 一手信源分级、劣质信源黑名单与高价值选题池
   DAILY.md                # 操作手册（多账号与三端命令怎么用）
+  themes/                 # 13 套已迁移为 #wenyan 规范的公众号 CSS 主题与沉淀主题
+  notes/                  # 持续累积的写法与配图风格笔记
+  templates/              # 参考文体结构模板
 articles/                 # 每篇文章一个目录：meta.json + body.md + images/ + prompts/
 state/                    # 纯运行时本地缓存（全目录 Git 忽略，不放任何人工文档）
 ```
 
-## 3. 可用工具（MCP: `pubkit`，共 13 个）
+## 3. 可用工具（MCP: `pubkit`，共 15 个）
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -54,9 +56,11 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 | `page_capture` | 从 arXiv HTML 论文、GitHub 或官方博客无网格高清截取一手原图/实验表 | `url`、`selector`、`out_path` |
 | `diagram_render` | `@2x` Retina 分辨率渲染零错字精确 SVG 架构图或 HTML 技术对比卡 | `svg` / `html` / `nodes`、`theme`、`out_path` |
 | `chart_render` | 出版级极简高清数据图（Economist / SemiAnalysis 风格，300 DPI PNG） | `data`、`kind`、`title`、`source`、`out_path` |
-| `image_generate` / `image_task` | AI 生成克制留白杂志感封面（`21:9`）或查询异步任务 | `prompt`、`aspect_ratio`、`out_path` |
+| `image_generate` / `image_task` | AI 生成有设计感的自由构图带标题封面（`21:9`）或查询异步任务 | `prompt`、`aspect_ratio`、`out_path` |
 | `image_download` | 下载公开静态论文图或官方博客原图到本地 | `url`、`out_path` |
 | `pub_sync_drafts` | **核心**：一键传三端图床、转各自排版、同步微信/CSDN/知乎草稿并截图 | `article_dir`、`platforms` |
+| `wx_sync_html` | **精品直粘**：将 Agent 原生编写的内联 HTML（自动转存本地图片为 `mmbiz`）直接合成粘贴进公众号草稿 | `account`、`title`、`html` / `html_path`、`cover` |
+| `pub_verify_article` | 发前一致性自检：核查正文配图、封面存在性与修改时间，防止草稿残留旧图 | `article_dir` |
 | `pub_publish` | 人工确认后正式发布（默认 `confirm=False` 只预检） | `article_dir`、`expect_title`、`confirm` |
 | `wx_list_drafts` | 列指定账号公众号草稿箱 | `account`、`limit` |
 | `wx_delete_drafts` / `wx_preview_qr` | 删多余公众号草稿 / 重取预览或验证二维码 | `account`、`appmsgids` / `kind` |
@@ -71,10 +75,10 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 4. **高品味配图（加载 `visual-craft` 技能）**：
    - **一手原图优先**：论文实验图、开源架构图、官方评测表用 `page_capture` 或 `image_download` 截取原图并注明出处；
    - **机制与数据自绘**：架构/流程/机制对比用 `diagram_render` 出 `@2x` 精确矢量 PNG（严禁让生图模型画中文框图）；量化数据用 `chart_render` 出 300 DPI 极简数据图（禁用手绘抖动风）；
-   - **杂志级留白封面**：先将提示词存入 `prompts/cover.md`，再用 `image_generate` 生成 `21:9` 克制留白封面（主体落中央 60% 安全区，严禁 PIL 贴字补丁），每张图出完必须用 `read_file` 肉眼质检。
+   - **一句话自由设计封面**：先读 `pipeline/notes/image-style.md` 最新规则，将一句话提示词（明确主题、读者与准确标题文字，不锁死版式与画风）存入 `prompts/cover.md`，再用 `image_generate` 生成 `21:9` 封面（文字不贴边、严禁 PIL 贴字补丁），每张图出完必须用 `read_file` 肉眼逐字质检。
 5. **一键同步三端草稿**：`pub_sync_drafts(article_dir="articles/<slug>")`
    - 自动将同一张本地图片按哈希缓存分别传到微信 `mmbiz`、CSDN `csdnimg`、知乎 `zhimg` 图床，彻底杜绝跨平台防盗链裂图；
-   - **公众号**走 `wxmd` 内联 CSS + 外链转文末脚注；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走内置 `md2zhihu` 转换（原生公式标签 + HTML 表格 + 二级标题归一）；
+   - **公众号**走 `@wenyan-md/cli`（自带 8 套内置主题 + `pipeline/themes/` 13 套迁移主题 + `generate-wechat-theme` 单篇定制 `theme.css`，原生支持 MathJax 矢量公式、Mac 高亮代码块与外链脚注）；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走内置 `md2zhihu` 转换（原生公式标签 + HTML 表格 + 二级标题归一）；
    - 同稿重复同步会自动原地更新已有草稿，并在 `<article_dir>/.preview/` 生成三端实况截图与公众号预览二维码。
 6. **汇报并等人工确认**：把三端草稿状态报给用户，**未经人工明确同意，绝不调用 `pub_publish(confirm=True)`**。
 

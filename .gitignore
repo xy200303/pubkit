@@ -18,6 +18,8 @@ articles/*/meta.json
 articles/*/prompts/
 articles/*/render/
 articles/*/.preview/
+articles/*/theme.css
+articles/*/wechat.html
 
 # 本地运行态与分账号凭据缓存（绝不入库，创作规范统一在 pipeline/）
 state/

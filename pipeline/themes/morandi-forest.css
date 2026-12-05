@@ -1,17 +1,19 @@
-/* 莫兰迪森林风格 */
-#wemd {
-  padding: 5px 22px;
-  max-width: 677px;
-  margin: 0 auto;
+/* Converted to #wenyan format for @wenyan-md/cli */
+
+:root {
+  --md-primary-color: #0F4C81;
+}
+
+#wenyan {
+  padding: 5px 0;
+  margin: 0;
   font-family: "Optima", "Georgia", "PingFang SC", "Microsoft YaHei", serif;
   color: #2F3E32;
   background-color: transparent;
-  /* 透明背景，兼容微信深色模式 */
   word-break: break-word;
 }
 
-/* 段落 */
-#wemd p {
+#wenyan p {
   margin-top: 26px;
   margin-bottom: 26px;
   line-height: 2.0;
@@ -21,15 +23,14 @@
   font-size: 16px;
 }
 
-/* 一级标题 */
-#wemd h1 {
+#wenyan h1 {
   margin-top: 60px;
   margin-bottom: 50px;
   text-align: center;
 }
 
-#wemd h1 .content {
-  display: inline-block;
+#wenyan h1 {
+  display: table;
   font-size: 24px;
   font-weight: normal;
   color: #1A261D;
@@ -38,15 +39,11 @@
   border-radius: 2px;
   background-color: #F1F4F0;
   letter-spacing: 2px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
-#wemd h1 .prefix,
-#wemd h1 .suffix {
-  display: none;
-}
-
-/* 二级标题 */
-#wemd h2 {
+#wenyan h2 {
   margin-top: 50px;
   margin-bottom: 24px;
   text-align: left;
@@ -54,8 +51,8 @@
   padding-bottom: 10px;
 }
 
-#wemd h2 .content {
-  display: inline-block;
+#wenyan h2 {
+  display: table;
   font-size: 19px;
   font-weight: 700;
   color: #4F6F52;
@@ -63,43 +60,35 @@
   border-left: 5px solid #4F6F52;
   line-height: 1.2;
   letter-spacing: 1px;
+  margin-left: 0;
+  margin-right: auto;
 }
 
-#wemd h2 .prefix,
-#wemd h2 .suffix {
-  display: none;
-}
-
-/* 三级标题 */
-#wemd h3 {
+#wenyan h3 {
   margin-top: 40px;
   margin-bottom: 20px;
   text-align: center;
 }
 
-#wemd h3 .content {
+#wenyan h3 {
   font-size: 17px;
   font-weight: bold;
   color: #739072;
-  display: inline-block;
+  display: table;
   border-bottom: 2px dotted #739072;
   padding-bottom: 4px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
-#wemd h3 .prefix,
-#wemd h3 .suffix {
-  display: none;
-}
-
-/* 四级标题 */
-#wemd h4 {
+#wenyan h4 {
   margin-top: 30px;
   margin-bottom: 15px;
   text-align: left;
 }
 
-#wemd h4 .content {
-  display: inline-block;
+#wenyan h4 {
+  display: table;
   font-size: 15px;
   font-weight: 700;
   color: #fff;
@@ -107,33 +96,28 @@
   padding: 4px 10px;
   border-radius: 4px;
   line-height: 1.4;
+  margin-left: 0;
+  margin-right: auto;
 }
 
-#wemd h4 .prefix,
-#wemd h4 .suffix {
-  display: none;
-}
-
-/* 列表 */
-#wemd ul {
+#wenyan ul {
   list-style-type: disc;
   padding-left: 20px;
   margin: 20px 0;
   color: #86A789;
 }
 
-#wemd ul li {
+#wenyan ul li {
   margin-bottom: 12px;
   line-height: 1.8;
 }
 
-#wemd li section {
+#wenyan li {
   color: #3A4D39;
   font-size: 16px;
 }
 
-/* 有序列表 */
-#wemd ol {
+#wenyan ol {
   list-style-type: decimal;
   padding-left: 20px;
   margin: 20px 0;
@@ -141,32 +125,31 @@
   font-weight: bold;
 }
 
-#wemd ul ul {
+#wenyan ul ul {
   list-style-type: circle;
   color: #4F6F52;
   margin-top: 8px;
 }
 
-#wemd ol ol {
+#wenyan ol ol {
   list-style-type: lower-alpha;
   color: #739072;
 }
 
-#wemd ol li {
+#wenyan ol li {
   margin-bottom: 12px;
   line-height: 1.8;
 }
 
-#wemd ol li section {
+#wenyan ol li {
   color: #3A4D39;
   font-weight: normal;
   font-size: 16px;
 }
 
-/* 引用 */
-#wemd .multiquote-1,
-#wemd .multiquote-2,
-#wemd .multiquote-3 {
+#wenyan blockquote,
+#wenyan blockquote blockquote,
+#wenyan blockquote blockquote blockquote {
   margin: 36px 0;
   padding: 24px;
   background-color: #F6F8F6;
@@ -175,9 +158,9 @@
   overflow: visible !important;
 }
 
-#wemd .multiquote-1 p,
-#wemd .multiquote-2 p,
-#wemd .multiquote-3 p {
+#wenyan blockquote p,
+#wenyan blockquote blockquote p,
+#wenyan blockquote blockquote blockquote p {
   margin: 0;
   color: #556B58;
   font-size: 15px;
@@ -185,8 +168,7 @@
   font-family: "KaiTi", "STKaiti", serif;
 }
 
-/* 链接 */
-#wemd a {
+#wenyan a {
   color: #4F6F52;
   text-decoration: none;
   border-bottom: 1px solid #4F6F52;
@@ -194,8 +176,7 @@
   padding-bottom: 0px;
 }
 
-/* 加粗 */
-#wemd strong {
+#wenyan strong {
   color: #1A261D;
   font-weight: 700;
   background: linear-gradient(to top, rgba(134, 167, 137, 0.4) 50%, transparent 50%);
@@ -203,44 +184,35 @@
   padding: 0 2px;
 }
 
-/* 斜体 */
-#wemd em {
+#wenyan em {
   color: #739072;
   font-style: italic;
 }
 
-#wemd em strong {
+#wenyan em strong {
   color: #4F6F52;
 }
 
-/* 高亮 - 浅绿背景 */
-#wemd mark {
+#wenyan mark {
   background: linear-gradient(to top, rgba(134, 167, 137, 0.3) 50%, transparent 50%);
   color: #1A261D;
   padding: 0 2px;
 }
 
-/* 删除线 */
-#wemd del {
+#wenyan del {
   text-decoration: line-through;
   color: #889E8B;
 }
 
-/* 
- * 分隔线 
- * 修复了这里无效的颜色代码 #D2DSD4
- */
-#wemd hr {
+#wenyan hr {
   margin: 60px auto;
   border: 0;
   height: 1px;
   background-color: #D2D4D4;
-  /* 已修正 */
   width: 60%;
 }
 
-/* 图片 */
-#wemd img {
+#wenyan img {
   display: block;
   margin: 40px auto;
   width: 100%;
@@ -251,18 +223,17 @@
   border: 1px solid #eee;
 }
 
-#wemd figcaption {
+#wenyan figcaption {
   font-size: 13px;
   color: #889E8B;
   margin-top: 10px;
   font-family: serif;
 }
 
-/* 行内代码 */
-#wemd p code,
-#wemd li code,
-#wemd td code,
-#wemd th code {
+#wenyan p code,
+#wenyan li code,
+#wenyan td code,
+#wenyan th code {
   color: #4F6F52;
   background: #EDF1EE;
   border: none;
@@ -273,13 +244,10 @@
   font-family: sans-serif;
 }
 
-/* 代码块 */
-/* 代码块 - 注意：不要设置 color，让语法高亮主题控制文字颜色 */
-#wemd pre code.hljs {
+#wenyan pre code.hljs {
   display: block;
   padding: 20px;
   background: #F0F2F0;
-  /* color 由 .hljs 语法高亮主题控制 */
   font-size: 13px;
   line-height: 1.6;
   border-radius: 6px;
@@ -290,51 +258,37 @@
   border: 1px solid #DCE3DD;
 }
 
-/* 如果没有语法高亮，设置默认深绿色 */
-#wemd pre code:not(.hljs) {
+#wenyan pre code:not(.hljs) {
   color: #3A4D39;
   background: #F0F2F0;
   border: 1px solid #DCE3DD;
 }
 
-/* 
- * 表格 
- * 修复了这里无效的颜色代码 #D2DSD4
- */
-#wemd table {
+#wenyan table {
   width: 100%;
   border-collapse: collapse;
   margin: 40px 0;
   font-size: 14px;
   border: 1px solid #D2D4D4;
-  /* 已修正 */
 }
 
-#wemd table tr th {
+#wenyan table tr th {
   background: #EDF1EE;
   color: #4F6F52;
   font-weight: 700;
   border: 1px solid #D2D4D4;
-  /* 已修正 */
   padding: 12px 10px;
   text-align: left;
 }
 
-#wemd table tr td {
+#wenyan table tr td {
   border: 1px solid #D2D4D4;
-  /* 已修正 */
   padding: 12px 10px;
   color: #555;
   background: #fff;
 }
 
-/* 脚注 */
-#wemd .footnote-word,
-#wemd .footnote-ref {
-  color: #4F6F52;
-}
-
-#wemd .footnotes-sep {
+#wenyan .footnotes-sep {
   border-top: 1px solid #E8EBE9;
   padding-top: 20px;
   margin-top: 60px;
@@ -343,30 +297,16 @@
   text-align: center;
 }
 
-#wemd .footnote-num {
-  font-weight: bold;
-  color: #739072;
-  margin-right: 4px;
-}
-
-#wemd .footnote-item p {
-  color: #889E8B;
-  font-size: 12px;
-  margin: 4px 0;
-}
-
-/* 公式 */
-#wemd .block-equation > svg {
+#wenyan .block-equation > svg {
   max-width: 100% !important;
 }
 
-#wemd .inline-equation > svg {
+#wenyan .inline-equation > svg {
   max-width: 100%;
   vertical-align: middle;
 }
 
-/* 提示块 - 莫兰迪森林风格 */
-#wemd .callout {
+#wenyan .callout {
   margin: 30px 0;
   padding: 20px;
   background: #F6F8F6;
@@ -374,40 +314,53 @@
   border-radius: 8px;
 }
 
-#wemd .callout-title {
+#wenyan .callout-title {
   font-weight: 700;
   margin-bottom: 10px;
   color: #4F6F52;
   font-size: 15px;
 }
 
-#wemd .callout-icon { margin-right: 8px;
+#wenyan .callout-icon {
+  margin-right: 8px;
   margin-right: 6px;
 }
 
-#wemd .callout-note { border-left: 4px solid #739072; }
-#wemd .callout-tip { border-left: 4px solid #86A789; }
-#wemd .callout-important { border-left: 4px solid #4F6F52; }
-#wemd .callout-warning { border-left: 4px solid #D98C45; }
-#wemd .callout-caution { border-left: 4px solid #B33D25; }
+#wenyan .callout-note {
+  border-left: 4px solid #739072;
+}
 
-/* Imageflow CSS */
-#wemd .imageflow-layer1 {
+#wenyan .callout-tip {
+  border-left: 4px solid #86A789;
+}
+
+#wenyan .callout-important {
+  border-left: 4px solid #4F6F52;
+}
+
+#wenyan .callout-warning {
+  border-left: 4px solid #D98C45;
+}
+
+#wenyan .callout-caution {
+  border-left: 4px solid #B33D25;
+}
+
+#wenyan .imageflow-layer1 {
   margin-top: 1em;
   margin-bottom: 0.5em;
-  /* white-space: normal; */
   border: 0px none;
   padding: 0px;
   overflow: hidden;
 }
 
-#wemd .imageflow-layer2 {
+#wenyan .imageflow-layer2 {
   white-space: nowrap;
   width: 100%;
   overflow-x: scroll;
 }
 
-#wemd .imageflow-layer3 {
+#wenyan .imageflow-layer3 {
   display: inline-block;
   word-wrap: break-word;
   white-space: normal;
@@ -417,7 +370,7 @@
   flex-shrink: 0;
 }
 
-#wemd .imageflow-img {
+#wenyan .imageflow-img {
   display: block;
   width: 100%;
   height: auto;
@@ -426,9 +379,15 @@
   border-radius: 4px;
 }
 
-#wemd .imageflow-caption {
+#wenyan .imageflow-caption {
   text-align: center;
   margin-top: 0px;
   padding-top: 0px;
   color: #888;
+}
+
+#wenyan .block-equation {
+  margin: 1.4em 0;
+  text-align: center;
+  overflow-x: auto;
 }

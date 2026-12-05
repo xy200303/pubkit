@@ -8,7 +8,7 @@
 
 - **无状态多账号矩阵隔离（`accounts/<id>.env`）**：你有几套号就建几份 `.env`，每套号绑定独立的 `BROWSERPILOT_ENV` 浏览器窗口与独立的 `state/accounts/<id>/` 图床/Token 缓存；每篇文章通过 `meta.json` 的 `"account"` 强制绑定目标账号并核验登录身份，多号并行绝不串号。
 - **三端各自最优排版，互不污染**：
-  - **微信公众号**：`wxmd` 13 套内联 CSS 主题渲染 + 外链自动转文末脚注 + `mmbiz` 图床（支持官方 API 与纯浏览器双通道，无需 Linux `xclip`）；
+  - **微信公众号**：基于 `wenyan`（`@wenyan-md/cli`）渲染，内置 8 套文颜主题 + `pipeline/themes/` 下 13 套 `#wenyan` 扩展主题 + 单篇 `theme.css` 自由定制，原生支持 MathJax 矢量公式、Mac 语法高亮代码块、外链转脚注与 `mmbiz` 图床（同时提供 `wx_sync_html` 原生 HTML 直粘工具）；
   - **CSDN**：直驱官方双栏 Markdown 编辑器（`editor.csdn.net/md/`），自动转存 `csdnimg` 图床，完整保留代码高亮、LaTeX 公式、表格与外链；
   - **知乎专栏**：内置 `md2zhihu` 转换器，自动转存 `zhimg` 图床、将 `$...$`/`$$...$$` 转为知乎原生公式节点、管道表格转 HTML `<table>`、标题归一为知乎二级标题体系。
 - **深度写作与出版级视觉体系**：
@@ -23,7 +23,7 @@
 
 ```bash
 pip install -e ./pubkit
-cd libs/wxmd && npm install && cd ../..
+npm install -g @wenyan-md/cli
 cp accounts/_template.env accounts/geek_cloud.env
 ```
 
@@ -68,7 +68,6 @@ pubkit\pubkit.cmd publish articles/2026-12-04-hello --expect-title "文章标题
 | `accounts/` | 多账号凭据目录：一套矩阵一份 `<id>.env`（仅 `_template.env` 入库，真实凭据已忽略） |
 | `.agents/` | 自动挂载的 `pubkit` MCP 插件与三大核心技能（`deep-writing` / `visual-craft` / `multi-platform-publisher`） |
 | `pubkit/` | 核心 Python 服务包（MCP `stdio`/`http` + 跨平台 CLI） |
-| `libs/wxmd/` | 微信公众号 13 套主题 CSS 内联渲染引擎 |
-| `pipeline/` | `WRITING.md`（深度写作与文气总纲）、`SOURCES.md`（一手信源与选题池）、`DAILY.md`（操作手册） |
+| `pipeline/` | `WRITING.md`（深度写作与文气总纲）、`SOURCES.md`（一手信源与选题池）、`DAILY.md`（操作手册）、`themes/`（13 套 `#wenyan` 扩展主题） |
 | `articles/` | 文章目录与 `_template/` 模板 |
 | `state/` | 纯运行时本地缓存（全目录已被 Git 忽略，不存放人工文档） |

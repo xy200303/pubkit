@@ -174,34 +174,21 @@ def replace_image_urls(markdown: str, url_map: dict[str, str]) -> str:
 
 
 # ==============================================================================
-# 1. 微信公众号适配
+# 1. 微信公众号适配（原生委托 @wenyan-md/cli 处理排版、公式、代码高亮与外链脚注）
 # ==============================================================================
-def convert_wechat_footnotes(markdown: str) -> str:
-    """将非 mp.weixin.qq.com 外链抽成文末「参考链接」编号脚注（公众号普通正文外链不可点）。"""
-    footnotes: list[tuple[str, str]] = []
-    seen: dict[str, int] = {}
-
-    def repl_chunk(chunk: str) -> str:
-        def _sub(m: re.Match) -> str:
-            label, url = m.group(1).strip(), m.group(2).strip()
-            if "mp.weixin.qq.com" in url:
-                return m.group(0)
-            if url not in seen:
-                footnotes.append((label, url))
-                seen[url] = len(footnotes)
-            idx = seen[url]
-            return f"{label} [{idx}]"
-
-        return LINK_RE.sub(_sub, chunk)
-
-    converted = _transform_outside_fences(markdown, repl_chunk)
-    if not footnotes:
-        return converted
-
-    ref_lines = ["", "---", "", "## 参考链接", ""]
-    for i, (lbl, url) in enumerate(footnotes, 1):
-        ref_lines.append(f"- [{i}] {lbl}：{url}")
-    return converted.rstrip() + "\n" + "\n".join(ref_lines) + "\n"
+def resolve_article_custom_css(article_dir: Path, meta: dict[str, Any]) -> tuple[str, str]:
+    """解析文章级自定义公众号主题 CSS（优先 meta.theme_css，其次文章目录下的 theme.css）。"""
+    css_rel = str(meta.get("theme_css") or "").strip()
+    if css_rel:
+        cand = Path(css_rel)
+        if not cand.is_absolute():
+            cand = (article_dir / cand) if (article_dir / cand).is_file() else (article_dir.parent.parent / cand)
+        if cand.is_file():
+            return cand.read_text(encoding="utf-8"), cand.stem
+    local_theme = article_dir / "theme.css"
+    if local_theme.is_file():
+        return local_theme.read_text(encoding="utf-8"), f"{article_dir.name}:theme.css"
+    return "", ""
 
 
 def adapt_for_wechat(
@@ -212,27 +199,30 @@ def adapt_for_wechat(
     font: str = "",
     footnote: bool = True,
     account: AccountConfig | str | None = None,
+    custom_css: str = "",
+    custom_theme_name: str = "",
 ) -> dict[str, Any]:
     md = strip_leading_h1(markdown)
     md = replace_image_urls(md, image_map or {})
-    if footnote:
-        md = convert_wechat_footnotes(md)
 
-    if theme in ("", "auto"):
+    if not custom_css and theme in ("", "auto"):
         theme, primary_color = pick_wechat_style(account)
 
     html, render_meta = render_wechat_html(
         md,
-        renderer="wemd",
+        renderer="wenyan",
         theme=theme,
         primary_color=primary_color,
         font=font,
+        footnote=footnote,
+        custom_css=custom_css,
+        custom_theme_name=custom_theme_name,
     )
     return {
         "html": html,
         "markdown": md,
         "theme": render_meta.get("theme", theme),
-        "renderer": render_meta.get("renderer", "wemd"),
+        "renderer": render_meta.get("renderer", "wenyan"),
         "primary_color": primary_color,
     }
 

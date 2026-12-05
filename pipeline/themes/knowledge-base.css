@@ -1,0 +1,396 @@
+/* Converted to #wenyan format for @wenyan-md/cli */
+
+:root {
+  --md-primary-color: #0F4C81;
+}
+
+#wenyan {
+  padding: 5px 0;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", "PingFang SC", sans-serif;
+  color: #37352F;
+  background-color: transparent;
+  word-break: break-word;
+}
+
+#wenyan p {
+  margin-top: 16px;
+  margin-bottom: 16px;
+  line-height: 1.75;
+  letter-spacing: 0.2px;
+  text-align: justify;
+  color: #37352F;
+  font-size: 16px;
+}
+
+#wenyan h1 {
+  margin-top: 50px;
+  margin-bottom: 40px;
+  text-align: left;
+  border-bottom: 1px solid #E3E2E0;
+  padding-bottom: 20px;
+}
+
+#wenyan h1 {
+  font-size: 28px;
+  font-weight: 700;
+  color: #37352F;
+  display: table;
+  line-height: 1.2;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan h2 {
+  margin-top: 40px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+
+#wenyan h2 {
+  display: block;
+  font-size: 22px;
+  font-weight: 600;
+  color: #37352F;
+  padding: 8px 12px;
+  background-color: #F7F6F3;
+  border-radius: 4px;
+  line-height: 1.3;
+}
+
+#wenyan h3 {
+  margin-top: 30px;
+  margin-bottom: 12px;
+}
+
+#wenyan h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: #37352F;
+  display: table;
+  border-bottom: 3px solid #FDECC8;
+  padding-bottom: 2px;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan h4 {
+  margin-top: 24px;
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+#wenyan h4 {
+  display: table;
+  font-size: 16px;
+  font-weight: 600;
+  color: #EB5757;
+  line-height: 1.4;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan ul {
+  list-style-type: disc;
+  padding-left: 24px;
+  margin: 16px 0;
+  color: #37352F;
+}
+
+#wenyan ul li {
+  margin-bottom: 8px;
+  line-height: 1.7;
+}
+
+#wenyan li {
+  color: #37352F;
+  font-size: 16px;
+}
+
+#wenyan ol {
+  list-style-type: decimal;
+  padding-left: 24px;
+  margin: 16px 0;
+  color: #37352F;
+  font-weight: 600;
+}
+
+#wenyan ul ul {
+  list-style-type: circle;
+  margin-top: 6px;
+}
+
+#wenyan ol ol {
+  list-style-type: lower-alpha;
+}
+
+#wenyan ol li {
+  margin-bottom: 8px;
+  line-height: 1.7;
+}
+
+#wenyan ol li {
+  color: #37352F;
+  font-weight: normal;
+  font-size: 16px;
+}
+
+#wenyan blockquote,
+#wenyan blockquote blockquote,
+#wenyan blockquote blockquote blockquote {
+  margin: 24px 0;
+  padding: 16px 16px 16px 20px;
+  background-color: #F1F1EF;
+  border: none;
+  border-radius: 4px;
+  border-left: 4px solid #37352F;
+  overflow: visible !important;
+}
+
+#wenyan blockquote blockquote {
+  background-color: #E7F3F8;
+  border-left-color: #2D9CDB;
+}
+
+#wenyan blockquote blockquote blockquote {
+  background-color: #FDF5F2;
+  border-left-color: #F2994A;
+}
+
+#wenyan blockquote p,
+#wenyan blockquote blockquote p,
+#wenyan blockquote blockquote blockquote p {
+  margin: 0;
+  color: #37352F;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+#wenyan a {
+  color: #37352F;
+  text-decoration: none;
+  border-bottom: 1px solid #999;
+  font-weight: 500;
+  transition: border-color 0.2s;
+}
+
+#wenyan strong {
+  color: #37352F;
+  font-weight: 600;
+  background-color: #FDECC8;
+  padding: 2px 4px;
+  margin: 0 2px;
+  border-radius: 3px;
+}
+
+#wenyan em {
+  color: #37352F;
+  font-style: italic;
+  opacity: 0.7;
+}
+
+#wenyan em strong {
+  color: #37352F;
+  opacity: 1;
+}
+
+#wenyan mark {
+  background: #FDECC8;
+  color: #37352F;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+
+#wenyan del {
+  text-decoration: line-through;
+  color: #999;
+}
+
+#wenyan hr {
+  margin: 40px auto;
+  border: 0;
+  height: 1px;
+  background-color: #E3E2E0;
+  width: 100%;
+}
+
+#wenyan img {
+  display: block;
+  margin: 30px auto;
+  width: 100%;
+  border-radius: 4px;
+  box-shadow: none;
+  border: 1px solid #E3E2E0;
+}
+
+#wenyan figcaption {
+  margin-top: 8px;
+  text-align: center;
+  color: #999;
+  font-size: 14px;
+}
+
+#wenyan p code,
+#wenyan li code,
+#wenyan td code,
+#wenyan th code {
+  color: #EB5757;
+  background: rgba(135, 131, 120, 0.15);
+  border: none;
+  padding: 3px 6px;
+  margin: 0 4px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+#wenyan pre code.hljs {
+  display: block;
+  padding: 20px;
+  background: #F7F6F3;
+  font-size: 13px;
+  line-height: 1.6;
+  border-radius: 4px;
+  font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+  overflow-x: auto;
+  white-space: pre;
+  min-width: max-content;
+  border: none;
+}
+
+#wenyan pre code:not(.hljs) {
+  color: #37352F;
+  background: #F7F6F3;
+}
+
+#wenyan table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 30px 0;
+  font-size: 14px;
+  border: 1px solid #E3E2E0;
+  border-radius: 0;
+}
+
+#wenyan table tr th {
+  background: #F7F6F3;
+  color: #37352F;
+  font-weight: 600;
+  border: 1px solid #E3E2E0;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+#wenyan table tr td {
+  border: 1px solid #E3E2E0;
+  padding: 10px 12px;
+  color: #37352F;
+  background: #fff;
+}
+
+#wenyan .footnotes-sep {
+  border-top: 1px solid #E3E2E0;
+  padding-top: 20px;
+  margin-top: 50px;
+  font-size: 12px;
+  color: #999;
+}
+
+#wenyan .block-equation > svg {
+  max-width: 100% !important;
+}
+
+#wenyan .inline-equation > svg {
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+#wenyan .callout {
+  margin: 24px 0;
+  padding: 16px 16px 16px 20px;
+  border-radius: 4px;
+  border-left: 4px solid #37352F;
+}
+
+#wenyan .callout-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #37352F;
+  font-size: 15px;
+}
+
+#wenyan .callout-icon {
+  margin-right: 8px;
+  margin-right: 6px;
+}
+
+#wenyan .callout-note {
+  background: #F1F1EF;
+  border-left-color: #37352F;
+}
+
+#wenyan .callout-tip {
+  background: #FDF5F2;
+  border-left-color: #F2994A;
+}
+
+#wenyan .callout-important {
+  background: #E7F3F8;
+  border-left-color: #2D9CDB;
+}
+
+#wenyan .callout-warning {
+  background: #FFF4E5;
+  border-left-color: #FF9800;
+}
+
+#wenyan .callout-caution {
+  background: #FFEBEE;
+  border-left-color: #F44336;
+}
+
+#wenyan .imageflow-layer1 {
+  margin-top: 1em;
+  margin-bottom: 0.5em;
+  border: 0px none;
+  padding: 0px;
+  overflow: hidden;
+}
+
+#wenyan .imageflow-layer2 {
+  white-space: nowrap;
+  width: 100%;
+  overflow-x: scroll;
+}
+
+#wenyan .imageflow-layer3 {
+  display: inline-block;
+  word-wrap: break-word;
+  white-space: normal;
+  vertical-align: top;
+  width: 80%;
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+
+#wenyan .imageflow-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+#wenyan .imageflow-caption {
+  text-align: center;
+  margin-top: 0px;
+  padding-top: 0px;
+  color: #888;
+}
+
+#wenyan .block-equation {
+  margin: 1.4em 0;
+  text-align: center;
+  overflow-x: auto;
+}

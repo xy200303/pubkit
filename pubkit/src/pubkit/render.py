@@ -1,39 +1,44 @@
-"""微信公众号 HTML 排版引擎：集成 wxmd（13 套内联 CSS 主题）与纯 Python 极简/品牌兜底渲染。"""
+"""微信公众号 HTML 排版引擎：100% 原生调用 @wenyan-md/cli（支持 8 套内置主题 + pipeline/themes 下 13 套主题 + 单篇定制 CSS）。
+
+准则：
+1. 绝不做静默降级兜底：未安装 `wenyan` 或编译报错时直接抛出 `RenderError`；
+2. 绝不对 `wenyan` 产出的 HTML 做二次正则魔改：脚注、公式、代码高亮、伪元素与内联样式全部交由 `@wenyan-md/core` 原生完成。
+"""
 from __future__ import annotations
 
-import html as pyhtml
-import json
 import re
+import shutil
 import subprocess
-import time
+import tempfile
 from pathlib import Path
 
 from .env import WORKSPACE_ROOT
 
 ROOT = WORKSPACE_ROOT
-BRIDGE = WORKSPACE_ROOT / "libs" / "wxmd" / "render.mjs"
+CUSTOM_THEMES_DIR = WORKSPACE_ROOT / "pipeline" / "themes"
 ASSETS = WORKSPACE_ROOT / "assets"
 
-WEMD_THEMES = [
-    "academic-paper",
-    "aurora-glass",
-    "bauhaus",
-    "cyberpunk-neon",
-    "knowledge-base",
-    "luxury-gold",
-    "morandi-forest",
-    "neo-brutalism",
-    "receipt",
-    "sunset-film",
-    "doocs-default",
-    "doocs-grace",
-    "doocs-simple",
-]
+WENYAN_BUILTIN_THEMES = {
+    "default",
+    "lapis",
+    "pie",
+    "phycat",
+    "orangeheart",
+    "maize",
+    "purple",
+    "rainbow",
+}
 
-DOOCS_ALIAS = {
-    "default": "doocs-default",
+DOOCS_SHORT_ALIAS = {
     "grace": "doocs-grace",
     "simple": "doocs-simple",
+}
+
+FONTS = {
+    "system": "-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif",
+    "serif": "'Songti SC','STSong','SimSun','Noto Serif CJK SC',Georgia,serif",
+    "sans": "'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif",
+    "kai": "'Kaiti SC','STKaiti','KaiTi','Noto Serif CJK SC',serif",
 }
 
 
@@ -41,184 +46,134 @@ class RenderError(RuntimeError):
     pass
 
 
-def render_wemd(markdown: str, theme: str = "doocs-default", primary_color: str = "#0F4C81", font: str = "") -> dict:
-    resolved_theme = DOOCS_ALIAS.get(theme, theme)
-    if resolved_theme not in WEMD_THEMES:
-        resolved_theme = "doocs-default"
-    if not BRIDGE.exists():
-        raise RenderError(f"找不到 wxmd 渲染脚本：{BRIDGE}")
-
-    payload = json.dumps(
-        {
-            "markdown": markdown,
-            "theme": resolved_theme,
-            "options": {"primaryColor": primary_color, "font": font},
-        },
-        ensure_ascii=False,
-    )
-    proc = subprocess.run(
-        ["node", str(BRIDGE)],
-        cwd=str(BRIDGE.parent),
-        input=payload.encode("utf-8"),
-        capture_output=True,
-        timeout=120,
-    )
-    raw = proc.stdout.decode("utf-8", errors="replace")
-    lines = [ln.strip() for ln in raw.splitlines() if ln.strip().startswith("{")]
-    if not lines:
-        raise RenderError(f"wxmd 无输出：{proc.stderr.decode('utf-8', errors='replace')[-400:]}")
-    data = json.loads(lines[-1])
-    if not data.get("ok"):
-        raise RenderError(f"wxmd 渲染失败：{data.get('error')}")
-    return data
+def _find_wenyan_bin() -> str:
+    return shutil.which("wenyan") or ""
 
 
-def render_editorial_fallback(markdown: str, primary_color: str = "#0F4C81") -> str:
-    """无 Node 环境时的纯 Python 内联样式渲染兜底。"""
-    ink = "#1f2937"
-    sub = "#6b7280"
-    code_bg = "#f6f8fa"
-    font = "-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif"
-    mono = "Menlo,Monaco,Consolas,monospace"
+def list_available_themes() -> list[str]:
+    custom = sorted(p.stem for p in CUSTOM_THEMES_DIR.glob("*.css")) if CUSTOM_THEMES_DIR.is_dir() else []
+    return sorted(WENYAN_BUILTIN_THEMES | set(custom))
 
-    def inline(t: str) -> str:
-        s = pyhtml.escape(t, quote=False)
-        s = re.sub(
-            r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
-            lambda m: f'<a href="{m.group(2)}" style="color:{primary_color};text-decoration:none;">{m.group(1)}</a>',
-            s,
+
+def render_wenyan(
+    markdown: str,
+    theme: str = "lapis",
+    primary_color: str = "#0F4C81",
+    font: str = "",
+    hl_theme: str = "atom-one-dark",
+    footnote: bool = True,
+    mac_style: bool = True,
+    custom_css: str = "",
+    custom_theme_name: str = "",
+) -> dict:
+    wenyan_bin = _find_wenyan_bin()
+    if not wenyan_bin:
+        raise RenderError("未安装 wenyan 命令行工具，请先执行：npm install -g @wenyan-md/cli")
+
+    raw_theme = DOOCS_SHORT_ALIAS.get((theme or "lapis").strip().lower(), (theme or "lapis").strip().lower())
+    if raw_theme in ("", "auto"):
+        raw_theme = "lapis"
+
+    effective_theme = custom_theme_name or raw_theme
+    css_content = custom_css.strip()
+
+    if not css_content:
+        theme_file = CUSTOM_THEMES_DIR / f"{raw_theme}.css"
+        if theme_file.is_file():
+            css_content = theme_file.read_text(encoding="utf-8")
+            effective_theme = raw_theme
+        elif raw_theme not in WENYAN_BUILTIN_THEMES:
+            raise RenderError(f"未知公众号主题 {theme!r}；可选主题：{', '.join(list_available_themes())}")
+
+    if css_content and primary_color:
+        css_content = re.sub(
+            r"(--md-primary-color\s*:\s*)([^;}\n]+)",
+            rf"\g<1>{primary_color}",
+            css_content,
         )
-        s = re.sub(
-            r"\*\*([^*]+)\*\*",
-            lambda m: f'<strong style="color:{primary_color};font-weight:600;">{m.group(1)}</strong>',
-            s,
-        )
-        s = re.sub(
-            r"`([^`]+)`",
-            lambda m: (
-                f'<code style="background:{code_bg};color:#b3271e;border-radius:3px;'
-                f'padding:1px 5px;font-size:13.5px;font-family:{mono};">{m.group(1)}</code>'
-            ),
-            s,
-        )
-        return s
+    font_stack = FONTS.get(font)
+    if css_content and font_stack:
+        css_content += f"\n#wenyan {{ font-family: {font_stack}; }}\n"
 
-    lines = markdown.replace("\r\n", "\n").split("\n")
-    out: list[str] = []
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].strip()
-        if not stripped:
-            i += 1
-            continue
-        if stripped.startswith("```"):
-            i += 1
-            buf = []
-            while i < len(lines) and not lines[i].strip().startswith("```"):
-                buf.append(lines[i])
-                i += 1
-            i += 1
-            code_body = pyhtml.escape("\n".join(buf), quote=False)
-            out.append(
-                f'<pre style="margin:22px 0;padding:14px 16px;background:{code_bg};border-radius:6px;overflow-x:auto;">'
-                f'<code style="font-family:{mono};font-size:13px;line-height:1.7;color:{ink};white-space:pre;">{code_body}</code></pre>'
-            )
-            continue
-        m_img = re.match(r"^!\[([^\]]*)\]\(([^)\s]+)\)$", stripped)
-        if m_img:
-            alt, src = pyhtml.escape(m_img.group(1)), pyhtml.escape(m_img.group(2), quote=True)
-            out.append(
-                f'<img src="{src}" alt="{alt}" style="display:block;max-width:100%;height:auto;margin:24px auto;border-radius:4px;">'
-            )
-            i += 1
-            continue
-        m_h = re.match(r"^(#{1,4})\s+(.*)$", stripped)
-        if m_h:
-            lvl, txt = len(m_h.group(1)), m_h.group(2).strip()
-            size = "19px" if lvl <= 2 else "16.5px"
-            out.append(
-                f'<h2 style="margin:32px 0 14px;font-size:{size};line-height:1.5;font-weight:700;color:{primary_color};">'
-                f"{inline(txt)}</h2>"
-            )
-            i += 1
-            continue
-        if stripped.startswith(">"):
-            buf = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                buf.append(lines[i].strip().lstrip(">").strip())
-                i += 1
-            out.append(
-                f'<blockquote style="margin:20px 0;padding:10px 14px;border-left:3px solid {primary_color};background:#f8fafc;">'
-                f'<p style="margin:0;font-size:14.5px;line-height:1.8;color:{sub};">{inline(" ".join(buf))}</p></blockquote>'
-            )
-            continue
-        if re.match(r"^[-*]\s+", stripped):
-            items = []
-            while i < len(lines) and re.match(r"^[-*]\s+", lines[i].strip()):
-                items.append(re.sub(r"^[-*]\s+", "", lines[i].strip()))
-                i += 1
-            lis = "".join(
-                f'<li style="margin:0 0 8px;font-size:15.5px;line-height:1.85;color:{ink};">{inline(it)}</li>'
-                for it in items
-            )
-            out.append(f'<ul style="margin:0 0 20px;padding-left:20px;">{lis}</ul>')
-            continue
-        if re.match(r"^\d+\.\s+", stripped):
-            items = []
-            while i < len(lines) and re.match(r"^\d+\.\s+", lines[i].strip()):
-                items.append(re.sub(r"^\d+\.\s+", "", lines[i].strip()))
-                i += 1
-            lis = "".join(
-                f'<li style="margin:0 0 8px;font-size:15.5px;line-height:1.85;color:{ink};">{inline(it)}</li>'
-                for it in items
-            )
-            out.append(f'<ol style="margin:0 0 20px;padding-left:22px;">{lis}</ol>')
-            continue
-        if re.match(r"^(-{3,}|\*{3,})$", stripped):
-            out.append('<hr style="border:none;border-top:1px solid #e5e7eb;margin:30px 0;">')
-            i += 1
-            continue
-        buf = [stripped]
-        i += 1
-        while i < len(lines):
-            nxt = lines[i].strip()
-            if not nxt or re.match(r"^(#{1,4}\s|>\s?|[-*]\s|\d+\.\s|```|-{3,}$|!\[)", nxt):
-                break
-            buf.append(nxt)
-            i += 1
-        out.append(
-            f'<p style="margin:0 0 20px;font-size:15.5px;line-height:1.88;color:{ink};letter-spacing:.3px;">'
-            f"{inline(' '.join(buf))}</p>"
-        )
+    tmp_md = ""
+    tmp_css = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fm:
+            fm.write(markdown or "")
+            tmp_md = fm.name
 
-    body = "\n".join(out)
-    return f'<section style="font-family:{font};font-size:15.5px;line-height:1.88;color:{ink};">{body}</section>'
+        cmd = [
+            wenyan_bin,
+            "render",
+            "-f",
+            tmp_md,
+            "-h",
+            hl_theme,
+            "--mac-style" if mac_style else "--no-mac-style",
+            "--footnote" if footnote else "--no-footnote",
+        ]
+        if css_content:
+            with tempfile.NamedTemporaryFile("w", suffix=".css", delete=False, encoding="utf-8") as fc:
+                fc.write(css_content)
+                tmp_css = fc.name
+            cmd.extend(["-c", tmp_css])
+        else:
+            cmd.extend(["-t", effective_theme])
+
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=120,
+        )
+        out = proc.stdout.decode("utf-8", errors="replace").strip()
+        if proc.returncode != 0 or "<section" not in out:
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise RenderError(f"wenyan 渲染失败：{(err or out)[-400:]}")
+
+        return {
+            "ok": True,
+            "html": out,
+            "theme": effective_theme,
+            "hlTheme": hl_theme,
+        }
+    finally:
+        for p in (tmp_md, tmp_css):
+            if p:
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def render_wechat_html(
     markdown: str,
-    renderer: str = "wemd",
-    theme: str = "doocs-default",
+    renderer: str = "wenyan",
+    theme: str = "lapis",
     primary_color: str = "#0F4C81",
     font: str = "",
+    footnote: bool = True,
+    custom_css: str = "",
+    custom_theme_name: str = "",
 ) -> tuple[str, dict]:
-    if renderer in ("wemd", "doocs"):
-        try:
-            data = render_wemd(markdown, theme=theme, primary_color=primary_color, font=font)
-            return data["html"], {"renderer": "wemd", "theme": data.get("theme")}
-        except Exception:  # noqa: BLE001
-            html = render_editorial_fallback(markdown, primary_color=primary_color)
-            return html, {"renderer": "editorial-fallback", "theme": "minimal"}
-    html = render_editorial_fallback(markdown, primary_color=primary_color)
-    return html, {"renderer": "editorial", "theme": "minimal"}
+    data = render_wenyan(
+        markdown,
+        theme=theme,
+        primary_color=primary_color,
+        font=font,
+        footnote=footnote,
+        custom_css=custom_css,
+        custom_theme_name=custom_theme_name,
+    )
+    return data["html"], {"renderer": "wenyan", "theme": data.get("theme", theme)}
 
 
-def save_rendered_html(html: str, out_path: str | Path | None = None, tag: str = "wechat") -> str:
+def save_rendered_html(html: str, out_path: str | Path | None = None) -> str:
     if out_path:
         p = Path(out_path)
     else:
-        ASSETS.mkdir(parents=True, exist_ok=True)
-        p = ASSETS / f"{tag}-{int(time.time())}.html"
+        out_dir = ASSETS / "rendered"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        p = out_dir / "wechat.html"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(html, encoding="utf-8")
     return str(p)

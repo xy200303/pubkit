@@ -709,7 +709,9 @@ def capture_web_figure(
                       el.style.visibility = 'hidden';
                     }
                   }
-                  target.scrollIntoView({block: 'center', inline: 'center'});
+                  const preRect = target.getBoundingClientRect();
+                  const blk = preRect.height > (window.innerHeight || 800) * 0.8 ? 'start' : 'center';
+                  target.scrollIntoView({block: blk, inline: 'center'});
                   const rect = target.getBoundingClientRect();
                   return JSON.stringify({found: true, w: Math.round(rect.width), h: Math.round(rect.height)});
                 })()"""

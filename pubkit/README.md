@@ -16,7 +16,7 @@ pubkit/
     adapt.py              # 一源三端排版转换器（含内置 md2zhihu）
     cache.py              # 按账号 + 平台双重隔离的图床哈希缓存
     visual.py / chart.py  # 一手原图截取（page_capture）、@2x 矢量框图（diagram_render）、出版级数据图（chart_render）
-    image.py / render.py  # AI 封面生图、比例裁切与 wxmd 渲染桥接
+    image.py / render.py  # AI 封面生图、比例裁切与 wenyan 公众号渲染桥接
     platforms/            # wechat.py / csdn.py / zhihu.py
   tests/
     test_pubkit.py        # 单元测试

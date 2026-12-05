@@ -13,12 +13,11 @@ ROOT = WORKSPACE_ROOT
 GLOBAL_HISTORY_FILE = WORKSPACE_ROOT / "state" / "history.json"
 
 STYLE_POOL: list[tuple[str, str]] = [
-    ("doocs-default", "#0F4C81"),
-    ("doocs-grace", "#2F5D50"),
-    ("doocs-simple", "#B3414A"),
-    ("knowledge-base", "#4B3F72"),
-    ("morandi-forest", "#2F5D50"),
-    ("doocs-default", "#C2610F"),
+    ("lapis", "#0F4C81"),
+    ("pie", "#18181B"),
+    ("phycat", "#059669"),
+    ("default", "#2563EB"),
+    ("orangeheart", "#D97706"),
 ]
 
 

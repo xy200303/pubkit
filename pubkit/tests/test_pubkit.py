@@ -27,6 +27,7 @@ from pubkit.cache import get_cached_image, set_cached_image
 from pubkit.chart import render_chart
 from pubkit.env import WORKSPACE_ROOT, list_accounts, load_account
 from pubkit.image import crop_cover_16x9
+from pubkit.render import RenderError, render_wechat_html
 from pubkit.server import chart_render, diagram_render, md_render, page_capture, pub_publish
 from pubkit.visual import build_precision_svg, capture_web_figure, render_diagram
 
@@ -180,7 +181,7 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             )
             self.assertIn("style=", wx["html"])
             self.assertNotIn("<style", wx["html"].lower())
-            self.assertIn("参考链接", wx["html"])
+            self.assertIn("引用链接", wx["html"])
 
             csdn = adapt_for_csdn(body, image_map={"images/arch.png": "https://i-blog.csdnimg.cn/direct/mock.png"})
             self.assertFalse(csdn["markdown"].startswith("# "))
@@ -205,9 +206,17 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 self.assertEqual(im.size, (1600, 900))
 
             with patch("pubkit.env.ACCOUNTS_DIR", accts_dir), patch("pubkit.env.STATE_ACCOUNTS_DIR", state_dir):
+                (art / "theme.css").write_text(
+                    "#wenyan h2 { border-bottom: 2px solid #0f4c81; color: #0f4c81; }\n"
+                    "#wenyan .block-equation { background: #faf9f6; padding: 10px; }\n",
+                    encoding="utf-8",
+                )
                 render_res = md_render(article_dir=str(art))
                 self.assertTrue(render_res["ok"])
                 self.assertEqual(render_res["account"], "geek_main")
+                self.assertIn("theme.css", render_res["wechat_theme"])
+                wx_out = Path(render_res["wechat_html"]).read_text(encoding="utf-8")
+                self.assertIn("<svg", wx_out)
 
                 dry = pub_publish(article_dir=str(art), expect_title="大模型推理加速实测", confirm=False)
                 self.assertTrue(dry["ok"])
@@ -229,10 +238,24 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
 
         skills_dir = ROOT / ".agents" / "skills"
         active_skills = sorted(p.name for p in skills_dir.iterdir() if p.is_dir())
-        self.assertEqual(active_skills, ["deep-writing", "multi-platform-publisher", "visual-craft"])
+        self.assertEqual(
+            active_skills,
+            ["deep-writing", "generate-wechat-theme", "multi-platform-publisher", "visual-craft"],
+        )
         self.assertTrue((skills_dir / "deep-writing" / "references" / "humanizer-zh-patterns.md").is_file())
         self.assertTrue((skills_dir / "visual-craft" / "references" / "diagram-spec.md").is_file())
         self.assertTrue((skills_dir / "visual-craft" / "references" / "cover-art-direction.md").is_file())
+        self.assertTrue((skills_dir / "generate-wechat-theme" / "SKILL.md").is_file())
+        self.assertFalse((ROOT / "libs" / "wxmd").exists(), "冗余 libs/wxmd 目录应已彻底移除")
+        migrated_themes = sorted(p.stem for p in (ROOT / "pipeline" / "themes").glob("*.css"))
+        self.assertEqual(len(migrated_themes), 13)
+        self.assertIn("knowledge-base", migrated_themes)
+        self.assertIn("morandi-forest", migrated_themes)
+        self.assertIn("doocs-default", migrated_themes)
+
+        with patch("pubkit.render._find_wenyan_bin", return_value=""):
+            with self.assertRaisesRegex(RenderError, "wenyan"):
+                render_wechat_html("## 标题\n\n正文")
 
     def test_chart_render_and_diagram_render_2x(self):
         with tempfile.TemporaryDirectory() as td:
@@ -340,6 +363,83 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
 
             bad = page_capture(url="ftp://invalid-url")
             self.assertFalse(bad["ok"])
+
+    def test_wechat_official_api_closed_loop_never_touches_browser(self):
+        from pubkit.platforms import wechat as wx_plat
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            accts_dir, state_dir = self._setup_accounts(tmp)
+            (accts_dir / "geek_main.env").write_text(
+                "BROWSERPILOT_ENV=极客主号环境\n"
+                "AUTHOR_NAME=极客小云\n"
+                "WX_ACCOUNT=极客小云\n"
+                "WX_APPID=wx_mock_appid\n"
+                "WX_SECRET=wx_mock_secret\n",
+                encoding="utf-8",
+            )
+            cfg = load_account("geek_main", accounts_dir=accts_dir, state_root=state_dir)
+            art = self._make_sample_article(tmp, account="geek_main")
+            _, meta, body, _ = validate_article(art, ["wechat"], accounts_dir=accts_dir)
+
+            api_calls: list[str] = []
+            drafts_db: list[dict] = [
+                {
+                    "media_id": "mid_stale_dup",
+                    "content": {"news_item": [{"title": meta["title"], "url": "https://mp.weixin.qq.com/s?stale=1"}]},
+                    "update_time": 100,
+                }
+            ]
+
+            def fake_post_file(c, endpoint, path, field="media"):
+                api_calls.append(f"file:{endpoint}:{path.name}")
+                if "uploadimg" in endpoint:
+                    return {"url": "http://mmbiz.qpic.cn/mmbiz_png/mock_inline/0"}
+                return {"media_id": "thumb_mid_001"}
+
+            def fake_post_json(c, endpoint, payload):
+                api_calls.append(f"json:{endpoint}")
+                if endpoint == "/cgi-bin/draft/batchget":
+                    return {"item": list(drafts_db) if payload.get("offset", 0) == 0 else []}
+                if endpoint == "/cgi-bin/draft/add":
+                    drafts_db.append(
+                        {
+                            "media_id": "mid_new_001",
+                            "content": {"news_item": [{"title": meta["title"], "url": "https://mp.weixin.qq.com/s?tempkey=ok"}]},
+                            "update_time": 200,
+                        }
+                    )
+                    return {"media_id": "mid_new_001"}
+                if endpoint == "/cgi-bin/draft/update":
+                    return {"errcode": 0, "errmsg": "ok"}
+                if endpoint == "/cgi-bin/draft/delete":
+                    drafts_db[:] = [d for d in drafts_db if d["media_id"] != payload["media_id"]]
+                    return {"errcode": 0, "errmsg": "ok"}
+                if endpoint == "/cgi-bin/draft/get":
+                    return {"news_item": [{"title": meta["title"], "url": "https://mp.weixin.qq.com/s?tempkey=fresh"}]}
+                raise AssertionError(f"Unexpected endpoint {endpoint}")
+
+            with (
+                patch.object(wx_plat, "_api_post_file_authed", side_effect=fake_post_file),
+                patch.object(wx_plat, "_api_post_json", side_effect=fake_post_json),
+                patch.object(wx_plat, "WeChatBrowser", side_effect=AssertionError("禁止触碰网页 ProseMirror 编辑器")),
+            ):
+                # 已有同名草稿 mid_stale_dup 时应直接原地 draft/update，无需 BrowserPilot (bp=None)
+                res1 = wx_plat.sync_draft(None, cfg, art, meta, body)
+                self.assertTrue(res1["ok"])
+                self.assertEqual(res1["mode"], "official_api")
+                self.assertEqual(res1["media_id"], "mid_stale_dup")
+                self.assertIn("api:updated", res1["steps"])
+                self.assertTrue(Path(res1["preview_qr"]).is_file())
+                self.assertIn("json:/cgi-bin/draft/update", api_calls)
+
+                # 若草稿箱为空则走 draft/add 新建，且封面命中缓存不再重复上传永久素材
+                drafts_db.clear()
+                api_calls.clear()
+                res2 = wx_plat.sync_draft(None, cfg, art, meta, body)
+                self.assertEqual(res2["media_id"], "mid_new_001")
+                self.assertIn("api:added", res2["steps"])
+                self.assertFalse(any("add_material" in c for c in api_calls))
 
 
 if __name__ == "__main__":

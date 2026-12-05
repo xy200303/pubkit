@@ -26,6 +26,7 @@ from .adapt import (
     adapt_for_wechat,
     adapt_for_zhihu,
     load_article,
+    resolve_article_custom_css,
     save_article_meta,
     validate_article,
 )
@@ -162,6 +163,7 @@ HINTS = [
     ("安全验证", "在已唤起的 BrowserPilot 窗口手动完成安全验证后重试"),
     ("40164", "本机出口 IP 不在公众号白名单：去公众号后台 → 设置与开发 → 基本配置 添加本机出口 IP"),
     ("IMAGE_API_KEY", "在对应 accounts/<account>.env 或环境变量填入 IMAGE_API_KEY"),
+    ("未安装 wenyan", "请先安装文颜 CLI：npm install -g @wenyan-md/cli"),
 ]
 
 
@@ -313,19 +315,23 @@ def md_render(
     theme: str = "auto",
     primary_color: str = "#0F4C81",
     font: str = "",
+    custom_css: str = "",
     account: str = "",
 ) -> dict[str, Any]:
     """离线编译三端排版产物（不打开浏览器、不传图床）：产出公众号内联 HTML、CSDN GFM Markdown、知乎原生公式/表格 HTML。
 
-    传 article_dir='articles/<slug>' 时会顺带执行完整 meta.json 校验（含 account / csdn_category / zhihu_column）。
+    传 article_dir='articles/<slug>' 时会顺带执行完整 meta.json 校验，并自动加载文章目录下的定制 theme.css（若存在）。
     """
     try:
         acct_cfg: AccountConfig | None = None
+        custom_name = ""
         if article_dir:
             d, meta, body, acct_cfg = validate_article(article_dir, platforms=list(ALL_PLATFORMS))
             theme = meta.get("theme", theme)
             primary_color = meta.get("primary_color", primary_color)
             font = meta.get("font", font)
+            if not custom_css:
+                custom_css, custom_name = resolve_article_custom_css(d, meta)
             render_dir = d / "render"
         else:
             if not markdown.strip():
@@ -336,7 +342,15 @@ def md_render(
             render_dir = ROOT / "assets" / "preview"
 
         render_dir.mkdir(parents=True, exist_ok=True)
-        wx_res = adapt_for_wechat(body, theme=theme, primary_color=primary_color, font=font, account=acct_cfg)
+        wx_res = adapt_for_wechat(
+            body,
+            theme=theme,
+            primary_color=primary_color,
+            font=font,
+            account=acct_cfg,
+            custom_css=custom_css,
+            custom_theme_name=custom_name,
+        )
         csdn_res = adapt_for_csdn(body)
         zh_res = adapt_for_zhihu(body)
 
@@ -538,7 +552,13 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
         targets = parse_platforms(platforms)
         d, meta, body, cfg = validate_article(article_dir, platforms=targets)
         assert cfg is not None
-        bp = get_bp(cfg)
+        need_bp = any(p != "wechat" for p in targets) or not wx_plat.api_configured(cfg)
+        try:
+            bp = get_bp(cfg)
+        except BPError:
+            if need_bp:
+                raise
+            bp = None
     except (ArticleValidationError, AccountConfigError, ValueError, BPError) as e:
         return _err(e, step="preflight")
 
@@ -559,7 +579,9 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
             meta["platforms"][plat] = {
                 "account": cfg.account_id,
                 "draft_id": res.get("draft_id"),
+                "media_id": res.get("media_id") or "",
                 "edit_url": res.get("edit_url") or res.get("preview_url") or "",
+                "preview_url": res.get("preview_url") or "",
                 "screenshot": res.get("screenshot") or "",
                 "preview_qr": res.get("preview_qr") or "",
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -684,26 +706,32 @@ def pub_publish(
 @mcp.tool()
 @logged
 def wx_list_drafts(account: str, limit: int = 20) -> dict[str, Any]:
-    """列出指定运营账号（account）下的微信公众号草稿箱。"""
+    """列出指定运营账号（account）下的微信公众号草稿箱（优先走官方草稿箱接口）。"""
     try:
         cfg = load_account(account)
+        if wx_plat.api_configured(cfg):
+            drafts = wx_plat.api_list_drafts(cfg, count=limit)
+            return {"ok": True, "mode": "official_api", "account": cfg.account_id, "count": len(drafts), "drafts": drafts}
         wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
         wb.verify_account_match()
         drafts = wb.list_drafts(limit)
-        return {"ok": True, "account": cfg.account_id, "count": len(drafts), "drafts": drafts}
+        return {"ok": True, "mode": "browser", "account": cfg.account_id, "count": len(drafts), "drafts": drafts}
     except Exception as e:  # noqa: BLE001
         return _err(e, step="wx_list_drafts")
 
 
 @mcp.tool()
 @logged
-def wx_delete_drafts(account: str, appmsgids: list[int]) -> dict[str, Any]:
-    """按 appmsgid 批量删除指定运营账号（account）下的微信公众号草稿。"""
+def wx_delete_drafts(account: str, appmsgids: list[str | int]) -> dict[str, Any]:
+    """按 media_id（官方接口）或 appmsgid（浏览器）批量删除指定运营账号下的微信公众号草稿。"""
     try:
         cfg = load_account(account)
-        wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
-        wb.verify_account_match()
-        res = wb.delete_drafts(appmsgids)
+        if wx_plat.api_configured(cfg) and all(not str(x).isdigit() for x in appmsgids):
+            res = wx_plat.api_delete_drafts(cfg, [str(x) for x in appmsgids])
+        else:
+            wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
+            wb.verify_account_match()
+            res = wb.delete_drafts([int(x) for x in appmsgids])
         deleted = [r for r in res if r.get("ret") in (0, None)]
         return {"ok": len(deleted) == len(res), "account": cfg.account_id, "deleted": len(deleted), "results": res}
     except Exception as e:  # noqa: BLE001
@@ -712,17 +740,77 @@ def wx_delete_drafts(account: str, appmsgids: list[int]) -> dict[str, Any]:
 
 @mcp.tool()
 @logged
-def wx_preview_qr(account: str, kind: str = "auto", out_dir: str = "") -> dict[str, Any]:
-    """获取指定运营账号（account）公众号当前草稿的预览二维码（preview）或发表扫码验证二维码（verify）。"""
+def wx_sync_html(
+    account: str,
+    title: str,
+    html: str = "",
+    html_path: str = "",
+    cover: str = "",
+    digest: str = "",
+    author: str = "",
+    original: bool = True,
+    base_dir: str = "",
+) -> dict[str, Any]:
+    """自定义 HTML 直投工具：将 Agent 原生编写的内联样式 HTML（字符串或本地 .html 文件）直接同步进微信公众号草稿箱。
+
+    - 自动扫描 HTML 内的本地 <img src="..."> 并上传替换为该账号专属 mmbiz 图床直链；
+    - 配置了官方 AppID/AppSecret 时 100% 走官方接口建稿/改稿（零损保留全部样式，不经 ProseMirror 洗稿）；
+    - 同标题草稿自动就地更新并清理重复旧稿，返回 media_id / draft_id 与预览二维码。
+    """
     try:
         cfg = load_account(account)
+        try:
+            bp = get_bp(cfg)
+        except BPError:
+            if not wx_plat.api_configured(cfg):
+                raise
+            bp = None
+        return wx_plat.sync_html_draft(
+            bp=bp,
+            cfg=cfg,
+            title=title,
+            html=html,
+            html_path=html_path,
+            cover=cover,
+            digest=digest,
+            author=author,
+            original=original,
+            base_dir=base_dir,
+        )
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="wx_sync_html")
+
+
+@mcp.tool()
+@logged
+def wx_preview_qr(account: str, kind: str = "auto", out_dir: str = "", title: str = "") -> dict[str, Any]:
+    """获取指定运营账号（account）公众号草稿的预览二维码（preview，优先走官方 tempkey 链接生成）或发表验证二维码（verify）。"""
+    try:
+        cfg = load_account(account)
+        dest = Path(out_dir) if out_dir else (ROOT / "assets" / "qr" / cfg.account_id)
+        if kind in ("preview", "auto") and wx_plat.api_configured(cfg):
+            drafts = wx_plat.api_list_drafts(cfg, count=20)
+            target = next((d for d in drafts if title.strip() and d["title"].strip() == title.strip()), drafts[0] if drafts else None)
+            if target and target.get("url"):
+                qr_path = wx_plat.render_qr_png(target["url"], dest / "wechat-preview-qr.png")
+                return {
+                    "ok": True,
+                    "mode": "official_api",
+                    "account": cfg.account_id,
+                    "kind": "preview",
+                    "media_id": target["media_id"],
+                    "title": target["title"],
+                    "path": qr_path,
+                    "preview_url": target["url"],
+                }
+            if kind == "preview":
+                return {"ok": False, "account": cfg.account_id, "error": "公众号草稿箱为空或未找到匹配草稿"}
         wb = wx_plat.WeChatBrowser(get_bp(cfg), cfg)
         wb.verify_account_match()
-        dest = Path(out_dir) if out_dir else (ROOT / "assets" / "qr" / cfg.account_id)
         qr_path, decoded = wb.capture_qr(dest, kind=kind)
         if not qr_path:
             return {"ok": False, "account": cfg.account_id, "error": f"未找到 {kind} 二维码"}
-        return {"ok": True, "account": cfg.account_id, "kind": kind, "path": qr_path, "preview_url": decoded}
+        return {"ok": True, "mode": "browser", "account": cfg.account_id, "kind": kind, "path": qr_path, "preview_url": decoded}
     except Exception as e:  # noqa: BLE001
         return _err(e, step="wx_preview_qr")
 

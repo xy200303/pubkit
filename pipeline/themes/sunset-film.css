@@ -1,0 +1,441 @@
+/* Converted to #wenyan format for @wenyan-md/cli */
+
+:root {
+  --md-primary-color: #0F4C81;
+}
+
+#wenyan {
+  padding: 5px 0;
+  margin: 0;
+  font-family: "Songti SC", "SimSun", "STSong", "Georgia", serif;
+  color: #4A3B32;
+  background-color: transparent;
+  word-break: break-word;
+}
+
+#wenyan p {
+  margin-top: 26px;
+  margin-bottom: 26px;
+  line-height: 1.9;
+  letter-spacing: 0.8px;
+  text-align: justify;
+  color: #5D4037;
+  font-size: 16px;
+}
+
+#wenyan h1 {
+  margin-top: 60px;
+  margin-bottom: 50px;
+  text-align: center;
+  border-top: 4px double #B33D25;
+  border-bottom: 1px solid #B33D25;
+  padding: 20px 0;
+}
+
+#wenyan h1 {
+  font-size: 26px;
+  font-weight: 900;
+  color: #B33D25;
+  display: table;
+  line-height: 1.2;
+  letter-spacing: 3px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+#wenyan h2 {
+  margin-top: 50px;
+  margin-bottom: 30px;
+  text-align: left;
+}
+
+#wenyan h2 {
+  display: table;
+  font-size: 19px;
+  font-weight: bold;
+  color: #FFFBF0;
+  background-color: #B33D25;
+  padding: 8px 16px;
+  border-radius: 2px;
+  box-shadow: 4px 4px 0px rgba(179, 61, 37, 0.2);
+  line-height: 1.2;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan h3 {
+  margin-top: 40px;
+  margin-bottom: 20px;
+}
+
+#wenyan h3 {
+  font-size: 18px;
+  font-weight: bold;
+  color: #8D5B4C;
+  display: table;
+  padding-left: 10px;
+  border-left: 4px solid #D98C45;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan h4 {
+  margin-top: 30px;
+  margin-bottom: 15px;
+  text-align: left;
+}
+
+#wenyan h4 {
+  display: table;
+  font-size: 16px;
+  font-weight: bold;
+  color: #B33D25;
+  border-bottom: 2px solid #F2C94C;
+  padding-bottom: 2px;
+  margin-left: 0;
+  margin-right: auto;
+}
+
+#wenyan ul {
+  list-style-type: square;
+  padding-left: 20px;
+  margin: 20px 0;
+  color: #D98C45;
+}
+
+#wenyan ul li {
+  margin-bottom: 12px;
+  line-height: 1.8;
+}
+
+#wenyan li {
+  color: #5D4037;
+  font-size: 16px;
+}
+
+#wenyan ol {
+  list-style-type: decimal;
+  padding-left: 20px;
+  margin: 20px 0;
+  color: #B33D25;
+  font-weight: bold;
+  font-family: serif;
+}
+
+#wenyan ol li {
+  margin-bottom: 12px;
+  line-height: 1.8;
+}
+
+#wenyan ol li {
+  color: #5D4037;
+  font-weight: normal;
+  font-size: 16px;
+}
+
+#wenyan ul ul {
+  list-style-type: circle;
+  color: #8D5B4C;
+  margin-top: 8px;
+}
+
+#wenyan ol ol {
+  list-style-type: lower-roman;
+  color: #B33D25;
+}
+
+#wenyan blockquote,
+#wenyan blockquote blockquote,
+#wenyan blockquote blockquote blockquote {
+  margin: 36px 0;
+  padding: 24px;
+  background-color: #F7EED6;
+  border-left: 3px solid #8D5B4C;
+  border-radius: 2px;
+  overflow: visible !important;
+}
+
+#wenyan blockquote p,
+#wenyan blockquote blockquote p,
+#wenyan blockquote blockquote blockquote p {
+  margin: 0;
+  color: #6D4C41;
+  font-size: 15px;
+  line-height: 1.8;
+  font-style: italic;
+}
+
+#wenyan blockquote blockquote {
+  margin: 34px 0;
+  padding: 22px;
+  background: #FFF8E7;
+  border-left: 3px solid #D98C45;
+  border-radius: 2px;
+}
+
+#wenyan blockquote blockquote blockquote {
+  margin: 32px 0;
+  padding: 20px;
+  background: #FFFBF0;
+  border-left: 2px solid #D98C45;
+  border-radius: 2px;
+}
+
+#wenyan a {
+  color: #B33D25;
+  text-decoration: none;
+  border-bottom: 1px solid #B33D25;
+  font-weight: bold;
+  transition: opacity 0.2s;
+}
+
+#wenyan strong {
+  color: #B33D25;
+  font-weight: 900;
+  margin: 0 2px;
+}
+
+#wenyan em {
+  color: #D98C45;
+  font-style: italic;
+  font-weight: bold;
+}
+
+#wenyan em strong {
+  color: #B33D25;
+}
+
+#wenyan mark {
+  background: rgba(242, 201, 76, 0.3);
+  color: #B33D25;
+  padding: 2px 4px;
+  border-radius: 2px;
+}
+
+#wenyan del {
+  text-decoration: line-through;
+  color: #8D5B4C;
+}
+
+#wenyan hr {
+  margin: 60px auto;
+  border: 0;
+  height: 1px;
+  border-top: 2px dashed #D98C45;
+  width: 100%;
+}
+
+#wenyan img {
+  display: block;
+  margin: 40px auto;
+  width: 95%;
+  border: 8px solid #fff;
+  box-shadow: 0 10px 25px rgba(93, 64, 55, 0.15);
+  background: #fff;
+}
+
+#wenyan figcaption {
+  font-size: 13px;
+  color: #8D5B4C;
+  margin-top: 15px;
+  font-style: italic;
+  font-family: serif;
+}
+
+#wenyan p code,
+#wenyan li code,
+#wenyan td code,
+#wenyan th code {
+  color: #5D4037;
+  background: #EFE6D5;
+  border: none;
+  padding: 2px 6px;
+  margin: 0 4px;
+  border-radius: 3px;
+  font-size: 14px;
+  font-family: serif;
+}
+
+#wenyan pre code.hljs {
+  display: block;
+  padding: 20px;
+  background: #4A3B32;
+  color: #E6CBB5;
+  font-size: 13px;
+  line-height: 1.6;
+  border-radius: 4px;
+  font-family: "Courier New", Courier, monospace;
+  overflow-x: auto;
+  white-space: pre;
+  min-width: max-content;
+  border: 4px solid #F7EED6;
+}
+
+#wenyan pre code.hljs .hljs-comment,
+#wenyan pre code.hljs .hljs-quote {
+  color: #A68B7A;
+}
+
+#wenyan pre code.hljs .hljs-keyword,
+#wenyan pre code.hljs .hljs-selector-tag {
+  color: #FFB84D;
+  font-weight: bold;
+}
+
+#wenyan pre code.hljs .hljs-string,
+#wenyan pre code.hljs .hljs-doctag {
+  color: #FFD4A3;
+}
+
+#wenyan pre code.hljs .hljs-number,
+#wenyan pre code.hljs .hljs-literal {
+  color: #C9A961;
+}
+
+#wenyan pre code.hljs .hljs-title,
+#wenyan pre code.hljs .hljs-section {
+  color: #F7EED6;
+  font-weight: bold;
+}
+
+#wenyan pre code.hljs .hljs-built_in,
+#wenyan pre code.hljs .hljs-builtin-name {
+  color: #E6CBB5;
+  font-weight: bold;
+}
+
+#wenyan pre code:not(.hljs) {
+  color: #E6CBB5;
+  background: #4A3B32;
+  border: 4px solid #F7EED6;
+}
+
+#wenyan table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 40px 0;
+  font-size: 14px;
+  border: 2px solid #8D5B4C;
+}
+
+#wenyan table tr th {
+  background: #EFE6D5;
+  color: #4A3B32;
+  font-weight: bold;
+  border: 1px solid #8D5B4C;
+  padding: 12px 10px;
+  text-align: center;
+}
+
+#wenyan table tr td {
+  border: 1px solid #8D5B4C;
+  padding: 12px 10px;
+  color: #5D4037;
+  background: #FFFBF0;
+}
+
+#wenyan .footnotes-sep {
+  border-top: 1px solid #D98C45;
+  padding-top: 20px;
+  margin-top: 60px;
+  font-size: 12px;
+  color: #8D5B4C;
+  text-align: center;
+  font-family: serif;
+}
+
+#wenyan .block-equation > svg {
+  max-width: 100% !important;
+}
+
+#wenyan .inline-equation > svg {
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+#wenyan .callout {
+  margin: 36px 0;
+  padding: 24px;
+  background: #F7EED6;
+  border-left: 3px solid #8D5B4C;
+  border-radius: 2px;
+}
+
+#wenyan .callout-title {
+  font-weight: bold;
+  margin-bottom: 10px;
+  color: #B33D25;
+  font-family: serif;
+  font-size: 15px;
+}
+
+#wenyan .callout-icon {
+  margin-right: 8px;
+  margin-right: 6px;
+}
+
+#wenyan .callout-note {
+  border-left-color: #8D5B4C;
+}
+
+#wenyan .callout-tip {
+  border-left-color: #D98C45;
+}
+
+#wenyan .callout-important {
+  border-left-color: #8D5B4C;
+}
+
+#wenyan .callout-warning {
+  border-left-color: #D98C45;
+}
+
+#wenyan .callout-caution {
+  border-left-color: #B33D25;
+}
+
+#wenyan .imageflow-layer1 {
+  margin-top: 1em;
+  margin-bottom: 0.5em;
+  border: 0px none;
+  padding: 0px;
+  overflow: hidden;
+}
+
+#wenyan .imageflow-layer2 {
+  white-space: nowrap;
+  width: 100%;
+  overflow-x: scroll;
+}
+
+#wenyan .imageflow-layer3 {
+  display: inline-block;
+  word-wrap: break-word;
+  white-space: normal;
+  vertical-align: top;
+  width: 80%;
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+
+#wenyan .imageflow-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+#wenyan .imageflow-caption {
+  text-align: center;
+  margin-top: 0px;
+  padding-top: 0px;
+  color: #888;
+}
+
+#wenyan .block-equation {
+  margin: 1.4em 0;
+  text-align: center;
+  overflow-x: auto;
+}

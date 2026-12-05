@@ -1,8 +1,10 @@
-"""微信公众号平台驱动：混合官方开放接口（AppID/Secret）与 BrowserPilot 网页后台。
+"""微信公众号平台驱动：官方开放接口（AppID/Secret）直连优先，无接口凭据时回退 BrowserPilot 网页端。
 
-- 图片上传：按内容哈希查缓存 → 有 WX_APPID/WX_SECRET 优先走官方 uploadimg → 无权限(48001)或未配置自动走编辑器上传；
-- 草稿同步：同名/同 draft_id 自动就地改稿，不重复堆草稿；跨平台合成 ClipboardEvent('paste') 注入内联 HTML（无需 xclip）；
-- 原创与预览：自动声明文字原创、保存预览截图与预览二维码；发表卡扫码验证时自动抓二维码并唤起窗口交接。
+核心原则（严禁混跑污染）：
+1. 凡配置了 `WX_APPID` + `WX_SECRET` 的账号，图片上传、新建草稿（`draft/add`）、原地改稿（`draft/update`）、
+   同名旧稿清理（`draft/delete`）及临时预览链接（`draft/get` -> `tempkey` URL + 本地生成预览二维码）全程走微信官方 HTTP 接口，
+   日常同步绝不打开网页版 ProseMirror 编辑器重存，彻底保留 `@wenyan-md/cli` 原生 HTML 样式；若官方接口报错则直接抛异常，绝不静默降级到网页粘贴；
+2. 仅当账号未配置官方接口凭据（如无开发者权限的个人订阅号）时，才走 BrowserPilot 网页端编辑器通道。
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ..adapt import adapt_for_wechat, extract_local_images
+from ..adapt import adapt_for_wechat, extract_local_images, resolve_article_custom_css
 from ..bp import BPError, BrowserPilot
 from ..cache import get_cached_image, set_cached_image
 from ..env import AccountConfig
@@ -89,60 +91,105 @@ def get_api_token(cfg: AccountConfig, force: bool = False) -> str:
     return data["access_token"]
 
 
-def _api_post_file(url: str, path: Path, field: str = "media") -> dict[str, Any]:
-    boundary = "----pubkit" + uuid.uuid4().hex
-    ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    body = (
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="{field}"; filename="{path.name}"\r\n'
-        f"Content-Type: {ctype}\r\n\r\n"
-    ).encode("utf-8") + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode("utf-8")
+API_ERR_HINTS: dict[int, str] = {
+    40001: "access_token 无效或已失效",
+    40007: "不合法的 media_id（素材或草稿可能已在后台被手动删除）",
+    40013: "WX_APPID 不正确",
+    40125: "WX_SECRET 不正确",
+    40164: "本机出口 IP 不在公众号 IP 白名单（公众号后台 → 设置与开发 → 基本配置）",
+    45009: "微信接口当日调用频次超限",
+    45166: "正文内容超长或包含不合规标签",
+    48001: "当前公众号未开通草稿箱/素材管理 API 权限",
+}
 
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = json.loads(r.read().decode("utf-8"))
-    if data.get("errcode"):
-        raise WeChatError(f"微信接口错误 {data.get('errcode')}: {data.get('errmsg', '')}")
-    return data
+
+def _raise_wechat_api_error(data: dict[str, Any], prefix: str = "微信接口错误") -> None:
+    code = int(data.get("errcode") or 0)
+    if not code:
+        return
+    hint = API_ERR_HINTS.get(code, "")
+    suffix = f"（{hint}）" if hint else ""
+    raise WeChatError(f"{prefix} {code}: {data.get('errmsg', '')}{suffix}")
+
+
+def _api_post_json(cfg: AccountConfig, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    for force_refresh in (False, True):
+        token = get_api_token(cfg, force=force_refresh)
+        req = urllib.request.Request(
+            f"{API_BASE}{endpoint}?access_token={token}",
+            data=body,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if int(data.get("errcode") or 0) in (40001, 42001) and not force_refresh:
+            continue
+        _raise_wechat_api_error(data)
+        return data
+    raise WeChatError("微信 access_token 刷新后仍校验失败")
+
+
+def _api_post_file_authed(cfg: AccountConfig, endpoint: str, path: Path, field: str = "media") -> dict[str, Any]:
+    sep = "&" if "?" in endpoint else "?"
+    for force_refresh in (False, True):
+        token = get_api_token(cfg, force=force_refresh)
+        boundary = "----pubkit" + uuid.uuid4().hex
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{field}"; filename="{path.name}"\r\n'
+            f"Content-Type: {ctype}\r\n\r\n"
+        ).encode("utf-8") + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        req = urllib.request.Request(
+            f"{API_BASE}{endpoint}{sep}access_token={token}",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if int(data.get("errcode") or 0) in (40001, 42001) and not force_refresh:
+            continue
+        _raise_wechat_api_error(data)
+        return data
+    raise WeChatError("微信文件上传 access_token 刷新后仍失败")
 
 
 def api_upload_inline_image(cfg: AccountConfig, path: Path) -> str:
     hit = get_cached_image(cfg, "wechat", path)
     if hit:
-        return hit
-    token = get_api_token(cfg)
-    data = _api_post_file(f"{API_BASE}/cgi-bin/media/uploadimg?access_token={token}", path)
-    url = str(data.get("url") or "")
+        return hit.replace("http://", "https://", 1)
+    data = _api_post_file_authed(cfg, "/cgi-bin/media/uploadimg", path)
+    url = str(data.get("url") or "").replace("http://", "https://", 1)
     if not url:
         raise WeChatError(f"微信图床上传未返回 URL：{data}")
     set_cached_image(cfg, "wechat", path, url)
     return url
 
 
-def api_upload_cover(cfg: AccountConfig, path: Path) -> str:
-    token = get_api_token(cfg)
-    data = _api_post_file(f"{API_BASE}/cgi-bin/material/add_material?access_token={token}&type=image", path)
+def api_upload_cover(cfg: AccountConfig, path: Path, force: bool = False) -> str:
+    if not force:
+        cached_mid = get_cached_image(cfg, "wechat_thumb", path)
+        if cached_mid:
+            return cached_mid
+    data = _api_post_file_authed(cfg, "/cgi-bin/material/add_material?type=image", path)
     mid = str(data.get("media_id") or "")
     if not mid:
         raise WeChatError(f"封面永久素材上传失败：{data}")
+    set_cached_image(cfg, "wechat_thumb", path, mid)
     return mid
 
 
-def api_add_draft(
-    cfg: AccountConfig,
+def _build_article_payload(
     title: str,
     html: str,
     author: str,
     digest: str,
     thumb_media_id: str,
     source_url: str = "",
-) -> str:
-    token = get_api_token(cfg)
+) -> dict[str, Any]:
     article: dict[str, Any] = {
         "title": title,
         "author": author,
@@ -154,17 +201,228 @@ def api_add_draft(
     }
     if source_url:
         article["content_source_url"] = source_url
-    req = urllib.request.Request(
-        f"{API_BASE}/cgi-bin/draft/add?access_token={token}",
-        data=json.dumps({"articles": [article]}, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    return article
+
+
+def api_add_draft(
+    cfg: AccountConfig,
+    title: str,
+    html: str,
+    author: str,
+    digest: str,
+    thumb_media_id: str,
+    source_url: str = "",
+) -> str:
+    article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url)
+    data = _api_post_json(cfg, "/cgi-bin/draft/add", {"articles": [article]})
+    mid = str(data.get("media_id") or "")
+    if not mid:
+        raise WeChatError(f"官方新增草稿接口未返回 media_id：{data}")
+    return mid
+
+
+def api_update_draft(
+    cfg: AccountConfig,
+    media_id: str,
+    title: str,
+    html: str,
+    author: str,
+    digest: str,
+    thumb_media_id: str,
+    source_url: str = "",
+    index: int = 0,
+) -> None:
+    article = _build_article_payload(title, html, author, digest, thumb_media_id, source_url)
+    _api_post_json(
+        cfg,
+        "/cgi-bin/draft/update",
+        {"media_id": media_id, "index": index, "articles": article},
     )
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = json.loads(r.read().decode("utf-8"))
-    if "media_id" not in data:
-        raise WeChatError(f"官方草稿接口失败：{data}")
-    return str(data["media_id"])
+
+
+def api_get_draft(cfg: AccountConfig, media_id: str) -> dict[str, Any]:
+    data = _api_post_json(cfg, "/cgi-bin/draft/get", {"media_id": media_id})
+    items = data.get("news_item") or []
+    return items[0] if items and isinstance(items[0], dict) else {}
+
+
+def api_list_drafts(cfg: AccountConfig, count: int = 20, no_content: int = 1) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    offset = 0
+    target = max(1, min(int(count), 100))
+    while len(out) < target:
+        batch_size = min(20, target - len(out))
+        data = _api_post_json(
+            cfg,
+            "/cgi-bin/draft/batchget",
+            {"offset": offset, "count": batch_size, "no_content": no_content},
+        )
+        items = data.get("item") or []
+        if not items:
+            break
+        for it in items:
+            mid = str(it.get("media_id") or "")
+            news_list = (it.get("content") or {}).get("news_item") or [{}]
+            first = news_list[0] if news_list else {}
+            out.append(
+                {
+                    "id": mid,
+                    "media_id": mid,
+                    "title": str(first.get("title") or ""),
+                    "url": str(first.get("url") or ""),
+                    "update": int(it.get("update_time") or 0),
+                }
+            )
+        if len(items) < batch_size:
+            break
+        offset += len(items)
+    return out
+
+
+def api_delete_drafts(cfg: AccountConfig, media_ids: list[str]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for mid in media_ids:
+        clean_mid = str(mid).strip()
+        if not clean_mid:
+            continue
+        try:
+            _api_post_json(cfg, "/cgi-bin/draft/delete", {"media_id": clean_mid})
+            results.append({"id": clean_mid, "ret": 0})
+        except WeChatError as e:
+            results.append({"id": clean_mid, "ret": -1, "error": str(e)})
+    return results
+
+
+def api_upsert_draft(
+    cfg: AccountConfig,
+    title: str,
+    html: str,
+    author: str,
+    digest: str,
+    cover_path: Path,
+    source_url: str = "",
+    preferred_media_id: str = "",
+) -> dict[str, Any]:
+    """纯官方接口幂等建稿/改稿：已有同名或指定 media_id 草稿则原地 update，清理同名多余副本并拉取 tempkey 预览链接。"""
+    clean_title = title.strip()
+    existing_list = [d for d in api_list_drafts(cfg, count=40) if d["title"].strip() == clean_title]
+    existing_list.sort(key=lambda d: d.get("update", 0), reverse=True)
+
+    candidate_mid = preferred_media_id.strip() if preferred_media_id and not str(preferred_media_id).isdigit() else ""
+    if not candidate_mid and existing_list:
+        candidate_mid = existing_list[0]["media_id"]
+
+    thumb_id = api_upload_cover(cfg, cover_path)
+
+    def _write_once(t_mid: str, target_mid: str) -> tuple[str, str]:
+        if target_mid:
+            try:
+                api_update_draft(
+                    cfg,
+                    media_id=target_mid,
+                    title=clean_title,
+                    html=html,
+                    author=author,
+                    digest=digest,
+                    thumb_media_id=t_mid,
+                    source_url=source_url,
+                )
+                return target_mid, "api:updated"
+            except WeChatError as err:
+                # 若原 media_id 已在公众号后台被人工删掉，则自动转为新建；其它错误继续上抛以便发现封面失效等异常
+                if "40007" not in str(err) or "thumb_media_id" in str(err):
+                    raise
+        new_mid = api_add_draft(
+            cfg,
+            title=clean_title,
+            html=html,
+            author=author,
+            digest=digest,
+            thumb_media_id=t_mid,
+            source_url=source_url,
+        )
+        return new_mid, "api:added"
+
+    try:
+        final_mid, action = _write_once(thumb_id, candidate_mid)
+    except WeChatError as e:
+        if "40007" in str(e):
+            thumb_id = api_upload_cover(cfg, cover_path, force=True)
+            final_mid, action = _write_once(thumb_id, candidate_mid)
+        else:
+            raise
+
+    stale_mids = [d["media_id"] for d in existing_list if d["media_id"] and d["media_id"] != final_mid]
+    if stale_mids:
+        api_delete_drafts(cfg, stale_mids)
+
+    draft_detail = api_get_draft(cfg, final_mid)
+    preview_url = str(draft_detail.get("url") or "")
+    return {
+        "media_id": final_mid,
+        "action": action,
+        "purged": len(stale_mids),
+        "preview_url": preview_url,
+    }
+
+
+def render_qr_png(url: str, out_path: Path) -> str:
+    if not url.strip():
+        return ""
+    import qrcode
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=8,
+        border=2,
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    img.save(out_path)
+    return str(out_path)
+
+
+def capture_readonly_preview_screenshot(
+    bp: BrowserPilot | None,
+    cfg: AccountConfig,
+    preview_url: str,
+    out_path: Path,
+) -> str:
+    """用临时只读标签截取微信真实阅读页（tempkey 预览链接），绝不打开 ProseMirror 编辑器。"""
+    if bp is None or not preview_url.strip():
+        return ""
+    tab_id = ""
+    try:
+        env_info = bp.resolve_env(cfg.bp_env_for("wechat"), ensure_open=False)
+        if not env_info.get("windowOpen"):
+            return ""
+        opened = bp.call("tab_open", env=env_info["id"], url=preview_url)
+        tab_id = str(opened.get("id") or opened.get("tabId") or "")
+        if not tab_id:
+            return ""
+        try:
+            bp.wait_js(
+                tab_id,
+                "(()=>JSON.stringify(!!document.querySelector('#js_content,#img-content')))()",
+                timeout=12,
+                interval=0.4,
+                desc="微信预览阅读页加载",
+            )
+        except BPError:
+            time.sleep(1.2)
+        time.sleep(0.5)
+        return bp.screenshot(tab_id, out_path)
+    except Exception:  # noqa: BLE001
+        return ""
+    finally:
+        if tab_id and bp is not None:
+            try:
+                bp.call("tab_close", tabId=tab_id)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 # ------------------------------------------------------------------ 浏览器编辑器层
@@ -544,14 +802,20 @@ class WeChatBrowser:
         except BPError:
             self.close_dialogs()
             time.sleep(0.4)
-            self.bp.click_text(self.tab, "保存为草稿")
-        self.bp.wait_js(
-            self.tab,
-            "(()=>{const t=document.body.innerText||'';return JSON.stringify(t.includes('已保存')||t.includes('保存成功'))})()",
-            timeout=45,
-            interval=0.8,
-            desc="草稿保存完成",
-        )
+            self.bp.click_js(self.tab, "e=>(e.innerText||'').trim()==='保存为草稿'")
+        try:
+            self.bp.wait_js(
+                self.tab,
+                "(()=>{const t=document.body.innerText||'';"
+                "return JSON.stringify(t.includes('已保存')||t.includes('保存成功')||/\\d{2}:\\d{2}\\s*已保存/.test(t))})()",
+                timeout=15,
+                interval=0.35,
+                desc="草稿保存完成",
+            )
+        except BPError:
+            if "appmsgid=" not in self.current_url():
+                raise
+            time.sleep(2.5)
         m = re.search(r"appmsgid=(\d+)", self.current_url())
         return int(m.group(1)) if m else None
 
@@ -689,7 +953,13 @@ def check_status(bp: BrowserPilot, cfg: AccountConfig) -> dict[str, Any]:
     return out
 
 
-def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], body: str) -> dict[str, Any]:
+def sync_draft(
+    bp: BrowserPilot | None,
+    cfg: AccountConfig,
+    article_dir: Path,
+    meta: dict[str, Any],
+    body: str,
+) -> dict[str, Any]:
     steps: list[str] = []
     title = meta["title"].strip()
     author = meta.get("author") or cfg.author_default() or "极客小云"
@@ -698,126 +968,151 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     cover_path = (article_dir / cover_rel) if not Path(cover_rel).is_absolute() else Path(cover_rel)
     preview_dir = article_dir / ".preview"
     render_dir = article_dir / "render"
+    use_api = api_configured(cfg)
 
+    custom_html_file = article_dir / "wechat.html"
     local_imgs = extract_local_images(body, article_dir)
+    if custom_html_file.is_file():
+        raw_custom = custom_html_file.read_text(encoding="utf-8")
+        for m_src in re.finditer(r'src=["\']([^"\']+)["\']', raw_custom):
+            rel = m_src.group(1).strip()
+            if not rel.startswith(("http://", "https://", "data:", "//")):
+                cand = (article_dir / rel).resolve()
+                if cand.is_file():
+                    local_imgs[rel] = cand
+
     img_map: dict[str, str] = {}
     wb: WeChatBrowser | None = None
 
     # 1. 上传正文配图到该账号所属 mmbiz 图床
     for raw_src, img_path in local_imgs.items():
-        if api_configured(cfg):
-            try:
-                img_map[raw_src] = api_upload_inline_image(cfg, img_path)
-                continue
-            except Exception as e:  # noqa: BLE001
-                steps.append(f"api_img_fallback:{e}")
-        if wb is None:
-            wb = WeChatBrowser(bp, cfg)
-            wb.verify_account_match()
-            wb.open_new()
-        img_map[raw_src] = wb.upload_inline_image(img_path)
+        if use_api:
+            img_map[raw_src] = api_upload_inline_image(cfg, img_path)
+        else:
+            if bp is None:
+                raise WeChatError("当前账号未配置 WX_APPID/WX_SECRET，且 BrowserPilot 不可用")
+            if wb is None:
+                wb = WeChatBrowser(bp, cfg)
+                wb.verify_account_match()
+                wb.open_new()
+            img_map[raw_src] = wb.upload_inline_image(img_path)
 
     if img_map:
         steps.append(f"images:{len(img_map)}")
 
-    # 2. 编译内联 CSS HTML
-    adapted = adapt_for_wechat(
-        body,
-        image_map=img_map,
-        theme=meta.get("theme", "auto"),
-        primary_color=meta.get("primary_color", "#0F4C81"),
-        font=meta.get("font", ""),
-        footnote=True,
-        account=cfg,
-    )
-    html = adapted["html"]
-    html_path = save_rendered_html(html, out_path=render_dir / "wechat.html")
-    steps.append(f"render:{adapted['theme']}")
+    # 2. 编译内联 CSS HTML（若存在定制 wechat.html 则直用，否则走 @wenyan-md/cli 原生编译）
+    if custom_html_file.is_file():
+        html = custom_html_file.read_text(encoding="utf-8")
+        for rel_k, mmbiz_v in img_map.items():
+            html = html.replace(f'"{rel_k}"', f'"{mmbiz_v}"').replace(f"'{rel_k}'", f"'{mmbiz_v}'")
+        adapted = {"html": html, "theme": "custom-html", "primary_color": meta.get("primary_color", "#0F4C81")}
+        html_path = save_rendered_html(html, out_path=render_dir / "wechat.html")
+        steps.append("render:custom-html")
+    else:
+        custom_css, custom_name = resolve_article_custom_css(article_dir, meta)
+        adapted = adapt_for_wechat(
+            body,
+            image_map=img_map,
+            theme=meta.get("theme", "auto"),
+            primary_color=meta.get("primary_color", "#0F4C81"),
+            font=meta.get("font", ""),
+            footnote=True,
+            account=cfg,
+            custom_css=custom_css,
+            custom_theme_name=custom_name,
+        )
+        html = adapted["html"]
+        html_path = save_rendered_html(html, out_path=render_dir / "wechat.html")
+        steps.append(f"render:{adapted['theme']}")
 
     prev_state = ((meta.get("platforms") or {}).get("wechat") or {})
-    draft_id = prev_state.get("draft_id")
-    media_id = ""
 
-    # 3. 优先尝试开放接口建稿，失败自动退回浏览器
-    used_api = False
-    if api_configured(cfg) and not draft_id:
-        try:
-            thumb_id = api_upload_cover(cfg, cover_path)
-            sources = meta.get("sources") or []
-            media_id = api_add_draft(
-                cfg,
-                title=title,
-                html=html,
-                author=author,
-                digest=digest,
-                thumb_media_id=thumb_id,
-                source_url=sources[0] if sources else "",
-            )
-            used_api = True
-            steps.append("draft:api")
-        except Exception as e:  # noqa: BLE001
-            steps.append(f"api_draft_fallback:{e}")
+    # 3A. 纯官方接口通道（建稿 draft/add + 原地改稿 draft/update，绝不进 ProseMirror 重存）
+    if use_api:
+        sources = meta.get("sources") or []
+        preferred_mid = str(prev_state.get("media_id") or prev_state.get("draft_id") or "")
+        up = api_upsert_draft(
+            cfg,
+            title=title,
+            html=html,
+            author=author,
+            digest=digest,
+            cover_path=cover_path,
+            source_url=sources[0] if sources else "",
+            preferred_media_id=preferred_mid,
+        )
+        media_id = up["media_id"]
+        preview_url = up["preview_url"]
+        steps.append(up["action"])
+        if up["purged"]:
+            steps.append(f"purged:{up['purged']}")
+        qr_path = render_qr_png(preview_url, preview_dir / "wechat-preview-qr.png")
+        shot_path = capture_readonly_preview_screenshot(bp, cfg, preview_url, preview_dir / "wechat.png")
+        return {
+            "ok": True,
+            "platform": "wechat",
+            "mode": "official_api",
+            "draft_id": media_id,
+            "media_id": media_id,
+            "html_path": html_path,
+            "screenshot": shot_path,
+            "preview_qr": qr_path,
+            "preview_url": preview_url,
+            "style": {"theme": adapted["theme"], "primary_color": adapted["primary_color"]},
+            "steps": steps,
+        }
 
-    # 4. 浏览器侧防串号核验 + 就地改稿 / 原创声明 / 预览二维码与截图
+    # 3B. 仅在账号未配置官方接口凭据时走浏览器编辑器通道
+    if bp is None:
+        raise WeChatError("当前账号未配置 WX_APPID/WX_SECRET，且 BrowserPilot 不可用")
     if wb is None:
         wb = WeChatBrowser(bp, cfg)
     wb.token()
     wb.verify_account_match()
 
-    if used_api:
+    draft_id = prev_state.get("draft_id")
+    existing = None
+    if draft_id and str(draft_id).isdigit():
+        try:
+            wb.open_draft_id(draft_id)
+            existing = draft_id
+            steps.append(f"reopen:{draft_id}")
+        except Exception:  # noqa: BLE001
+            existing = None
+    if not existing:
         hit = wb.find_draft_by_title(title)
         if hit:
             draft_id = hit["id"]
             wb.open_draft_id(draft_id)
-            if meta.get("original", True):
-                steps.append(f"original:{wb.declare_original(author)}")
-            wb.save_draft()
-    else:
-        existing = None
-        if draft_id:
-            try:
-                wb.open_draft_id(draft_id)
-                existing = draft_id
-                steps.append(f"reopen:{draft_id}")
-            except Exception:  # noqa: BLE001
-                existing = None
-        if not existing:
-            hit = wb.find_draft_by_title(title)
-            if hit:
-                draft_id = hit["id"]
-                wb.open_draft_id(draft_id)
-                existing = draft_id
-                steps.append(f"dedupe:{draft_id}")
-            else:
-                wb.open_new()
-                steps.append("open_new")
+            existing = draft_id
+            steps.append(f"dedupe:{draft_id}")
+        else:
+            wb.open_new()
+            steps.append("open_new")
 
-        wb.set_meta(title=title, author=author, digest=digest)
-        wb.paste_body(html)
-        steps.append("body_pasted")
-        # 封面失败不该拖垮整篇同步：老草稿里已经有封面时，微信不一定能再次弹出
-        # 上传菜单（等待超时），这时保留原封面继续走正文与保存即可。
-        cov_state = "skip"
+    wb.set_meta(title=title, author=author, digest=digest)
+    wb.paste_body(html)
+    steps.append("body_pasted")
+    cov_state = "skip"
+    try:
+        cov_state = wb.set_cover(cover_path, replace=not bool(existing))
+    except Exception as e:  # noqa: BLE001
+        cov_state = f"skip:{type(e).__name__}"
+    steps.append(f"cover:{cov_state}")
+    if meta.get("original", True):
         try:
-            cov_state = wb.set_cover(cover_path, replace=not bool(existing))
+            steps.append(f"original:{wb.declare_original(author)}")
         except Exception as e:  # noqa: BLE001
-            cov_state = f"skip:{type(e).__name__}"
-        steps.append(f"cover:{cov_state}")
-        if meta.get("original", True):
-            try:
-                steps.append(f"original:{wb.declare_original(author)}")
-            except Exception as e:  # noqa: BLE001
-                steps.append(f"original_skip:{e}")
-        saved_id = wb.save_draft()
-        if saved_id:
-            draft_id = saved_id
-        elif not draft_id:
-            hit = wb.find_draft_by_title(title)
-            draft_id = hit["id"] if hit else None
-        steps.append("saved")
+            steps.append(f"original_skip:{e}")
+    saved_id = wb.save_draft()
+    if saved_id:
+        draft_id = saved_id
+    elif not draft_id:
+        hit = wb.find_draft_by_title(title)
+        draft_id = hit["id"] if hit else None
+    steps.append("saved")
 
-    # 只留这一份草稿：同标题的历史副本删掉，避免预览二维码指向旧稿
-    if draft_id:
+    if draft_id and str(draft_id).isdigit():
         try:
             purged = wb.purge_duplicate_drafts(title, int(draft_id))
             if purged:
@@ -831,8 +1126,9 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     return {
         "ok": True,
         "platform": "wechat",
+        "mode": "browser",
         "draft_id": draft_id,
-        "media_id": media_id,
+        "media_id": "",
         "html_path": html_path,
         "screenshot": shot_path,
         "preview_qr": qr_path,
@@ -842,13 +1138,170 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     }
 
 
+def sync_html_draft(
+    bp: BrowserPilot | None,
+    cfg: AccountConfig,
+    title: str,
+    html: str = "",
+    html_path: str = "",
+    cover: str = "",
+    digest: str = "",
+    author: str = "",
+    original: bool = True,
+    base_dir: str = "",
+) -> dict[str, Any]:
+    """自定义 HTML 直投内核：接收 Agent 原生编写的内联样式 HTML，自动上传本地图片为 mmbiz 直链，优先走官方接口零损落库。"""
+    clean_title = title.strip()
+    if not clean_title:
+        raise WeChatError("title 不能为空")
+
+    src_file: Path | None = None
+    if html_path.strip():
+        src_file = Path(html_path)
+        if not src_file.is_absolute():
+            src_file = cfg.state_dir.parent.parent.parent / src_file
+        if not src_file.is_file():
+            raise WeChatError(f"找不到 HTML 文件：{src_file}")
+        raw_html = src_file.read_text(encoding="utf-8")
+    else:
+        raw_html = html.strip()
+    if not raw_html:
+        raise WeChatError("html 与 html_path 至少提供一个非空内容")
+
+    resolve_root = (
+        Path(base_dir).resolve()
+        if base_dir.strip()
+        else (src_file.parent.resolve() if src_file else cfg.state_dir.parent.parent.parent)
+    )
+    preview_dir = (src_file.parent / ".preview") if src_file else (cfg.state_dir / "preview")
+    use_api = api_configured(cfg)
+
+    local_imgs: dict[str, Path] = {}
+    for m_src in re.finditer(r'src=["\']([^"\']+)["\']', raw_html):
+        rel = m_src.group(1).strip()
+        if rel.startswith(("http://", "https://", "data:", "//")):
+            continue
+        cand = Path(rel) if Path(rel).is_absolute() else (resolve_root / rel)
+        if cand.is_file():
+            local_imgs[rel] = cand.resolve()
+
+    wb: WeChatBrowser | None = None
+    img_map: dict[str, str] = {}
+    for rel, img_file in local_imgs.items():
+        if use_api:
+            img_map[rel] = api_upload_inline_image(cfg, img_file)
+        else:
+            if bp is None:
+                raise WeChatError("当前账号未配置 WX_APPID/WX_SECRET，且 BrowserPilot 不可用")
+            if wb is None:
+                wb = WeChatBrowser(bp, cfg)
+                wb.verify_account_match()
+                wb.open_new()
+            img_map[rel] = wb.upload_inline_image(img_file)
+
+    final_html = raw_html
+    for rel_k, mmbiz_v in img_map.items():
+        final_html = final_html.replace(f'"{rel_k}"', f'"{mmbiz_v}"').replace(f"'{rel_k}'", f"'{mmbiz_v}'")
+
+    eff_author = author.strip() or cfg.author_default() or "极客小云"
+
+    if use_api:
+        if not cover.strip():
+            raise WeChatError("官方草稿接口要求必填封面 cover 路径")
+        cov_file = Path(cover) if Path(cover).is_absolute() else (resolve_root / cover)
+        if not cov_file.is_file():
+            raise WeChatError(f"封面文件不存在：{cov_file}")
+        up = api_upsert_draft(
+            cfg,
+            title=clean_title,
+            html=final_html,
+            author=eff_author,
+            digest=digest,
+            cover_path=cov_file,
+        )
+        qr_path = render_qr_png(up["preview_url"], preview_dir / "wechat-preview-qr.png")
+        shot_path = capture_readonly_preview_screenshot(bp, cfg, up["preview_url"], preview_dir / "wechat-html.png")
+        return {
+            "ok": True,
+            "mode": "official_api",
+            "account": cfg.account_id,
+            "draft_id": up["media_id"],
+            "media_id": up["media_id"],
+            "action": up["action"],
+            "uploaded_images": len(img_map),
+            "screenshot": shot_path,
+            "preview_qr": qr_path,
+            "preview_url": up["preview_url"],
+        }
+
+    if bp is None:
+        raise WeChatError("当前账号未配置 WX_APPID/WX_SECRET，且 BrowserPilot 不可用")
+    if wb is None:
+        wb = WeChatBrowser(bp, cfg)
+    wb.token()
+    wb.verify_account_match()
+
+    hit = wb.find_draft_by_title(clean_title)
+    existing = hit["id"] if hit else None
+    if existing:
+        wb.open_draft_id(existing)
+    else:
+        wb.open_new()
+
+    wb.set_meta(title=clean_title, author=eff_author, digest=digest)
+    paste_info = wb.paste_body(final_html)
+
+    cov_status = "none"
+    if cover.strip():
+        cov_file = Path(cover) if Path(cover).is_absolute() else (resolve_root / cover)
+        if not cov_file.is_file():
+            raise WeChatError(f"封面文件不存在：{cov_file}")
+        try:
+            cov_status = wb.set_cover(cov_file, replace=not bool(existing))
+        except Exception as e:  # noqa: BLE001
+            cov_status = f"skip:{type(e).__name__}"
+
+    orig_status = "disabled"
+    if original:
+        try:
+            orig_status = wb.declare_original(eff_author)
+        except Exception as e:  # noqa: BLE001
+            orig_status = f"skip:{type(e).__name__}"
+
+    saved_id = wb.save_draft() or existing
+    if not saved_id:
+        found = wb.find_draft_by_title(clean_title)
+        saved_id = found["id"] if found else None
+    if saved_id and str(saved_id).isdigit():
+        try:
+            wb.purge_duplicate_drafts(clean_title, int(saved_id))
+        except Exception:  # noqa: BLE001
+            pass
+
+    shot_path = bp.screenshot(wb.tab, preview_dir / "wechat-html.png")
+    qr_path, preview_url = wb.capture_qr(preview_dir, kind="preview")
+    return {
+        "ok": True,
+        "mode": "browser",
+        "account": cfg.account_id,
+        "draft_id": saved_id,
+        "uploaded_images": len(img_map),
+        "paste": paste_info,
+        "cover": cov_status,
+        "original": orig_status,
+        "screenshot": shot_path,
+        "preview_qr": qr_path,
+        "preview_url": preview_url,
+    }
+
+
 def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str) -> dict[str, Any]:
     wb = WeChatBrowser(bp, cfg)
     wb.token()
     wb.verify_account_match()
     prev = ((meta.get("platforms") or {}).get("wechat") or {})
     draft_id = prev.get("draft_id")
-    if draft_id:
+    if draft_id and str(draft_id).isdigit():
         wb.open_draft_id(draft_id)
     else:
         hit = wb.find_draft_by_title(expect_title)

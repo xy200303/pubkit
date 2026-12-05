@@ -1,0 +1,374 @@
+/* Converted to #wenyan format for @wenyan-md/cli */
+
+:root {
+  --md-primary-color: #B3414A;
+  --md-font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  --md-font-size: 16px;
+  --md-line-height: 1.75;
+  --md-block-spacing: 1;
+  --md-link-color: #B3414A;
+  --foreground: 222 12% 12%;
+}
+
+#wenyan {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wenyan {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wenyan section > :first-child {
+  margin-top: 0 !important;
+}
+
+#wenyan blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  margin-top: 0;
+}
+
+#wenyan table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+#wenyan h1 {
+  display: table;
+  padding: 0 1em;
+  border-bottom: 2px solid var(--md-primary-color);
+  margin: 2.0em auto 1.0em;
+  color: #1b1d22;
+  font-size: 19.2px;
+  font-weight: bold;
+  text-align: center;
+}
+
+#wenyan h2 {
+  display: table;
+  padding: 0 0.2em;
+  margin: 4.0em auto 2.0em;
+  color: #fff;
+  background: var(--md-primary-color);
+  font-size: 19.2px;
+  font-weight: bold;
+  text-align: center;
+}
+
+#wenyan h3 {
+  padding-left: 8px;
+  border-left: 3px solid var(--md-primary-color);
+  margin: 2.0em 8px 0.75em 0;
+  color: #1b1d22;
+  font-size: 17.6px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+
+#wenyan h4 {
+  margin: 2.0em 8px 0.5em;
+  color: var(--md-primary-color);
+  font-size: 16.0px;
+  font-weight: bold;
+}
+
+#wenyan h5 {
+  margin: 1.5em 8px 0.5em;
+  color: var(--md-primary-color);
+  font-size: 16.0px;
+  font-weight: bold;
+}
+
+#wenyan h6 {
+  margin: 1.5em 8px 0.5em;
+  font-size: 16.0px;
+  color: var(--md-primary-color);
+}
+
+#wenyan p {
+  margin: 1.5em 8px;
+  letter-spacing: 0.1em;
+  color: #1b1d22;
+}
+
+#wenyan blockquote {
+  font-style: normal;
+  padding: 1em;
+  border-left: 4px solid var(--md-primary-color);
+  border-radius: 6px;
+  color: #1b1d22;
+  background: var(--md-blockquote-background, 0);
+  margin-bottom: 1.0em;
+}
+
+#wenyan blockquote > p {
+  display: block;
+  font-size: 1em;
+  letter-spacing: 0.1em;
+  color: #1b1d22;
+  margin: 0;
+}
+
+#wenyan pre {
+  font-size: 90%;
+  overflow-x: auto;
+  border-radius: 8px;
+  padding: 0 !important;
+  line-height: 1.5;
+  margin: 10.0px 8px;
+}
+
+#wenyan img {
+  display: block;
+  max-width: 100%;
+  margin: 0.1em auto 0.5em;
+  border-radius: 4px;
+}
+
+#wenyan ol {
+  padding-left: 1em;
+  margin-left: 0;
+  color: #1b1d22;
+}
+
+#wenyan ul {
+  list-style: circle;
+  padding-left: 1em;
+  margin-left: 0;
+  color: #1b1d22;
+}
+
+#wenyan li {
+  display: block;
+  margin: 0.2em 8px;
+  color: #1b1d22;
+}
+
+#wenyan figure {
+  margin: 1.5em 8px;
+  color: #1b1d22;
+}
+
+#wenyan figcaption {
+  text-align: center;
+  color: rgba(27, 29, 34, 0.50);
+  font-size: 0.8em;
+}
+
+#wenyan hr {
+  border-style: solid;
+  border-width: 2px 0 0;
+  border-color: rgba(0, 0, 0, 0.1);
+  -webkit-transform-origin: 0 0;
+  -webkit-transform: scale(1, 0.5);
+  transform-origin: 0 0;
+  transform: scale(1, 0.5);
+  height: 0.4em;
+  margin: 1.5em 0;
+}
+
+#wenyan p code, #wenyan li code, #wenyan td code {
+  font-size: 90%;
+  color: var(--md-primary-color);
+  background: rgba(15, 76, 129, 0.08);
+  padding: 3px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 76, 129, 0.22);
+}
+
+#wenyan em {
+  font-style: italic;
+  font-size: inherit;
+}
+
+#wenyan a {
+  color: var(--md-primary-color);
+  text-decoration: none;
+}
+
+#wenyan strong {
+  color: var(--md-primary-color);
+  font-weight: bold;
+  font-size: inherit;
+}
+
+#wenyan del {
+  color: rgba(27, 29, 34, 0.55);
+  text-decoration: line-through;
+}
+
+#wenyan table {
+  color: #1b1d22;
+}
+
+#wenyan thead {
+  font-weight: bold;
+  color: #1b1d22;
+}
+
+#wenyan th {
+  border: 1px solid rgba(27, 29, 34, 0.15);
+  padding: 0.25em 0.5em;
+  color: #1b1d22;
+  word-break: break-word;
+  background: rgba(27, 29, 34, 0.05);
+}
+
+#wenyan td {
+  border: 1px solid rgba(27, 29, 34, 0.15);
+  padding: 0.25em 0.5em;
+  color: #1b1d22;
+  word-break: break-word;
+}
+
+:root {
+  --md-primary-color: #B3414A;
+  --md-font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  --md-font-size: 16px;
+  --md-line-height: 1.75;
+  --md-block-spacing: 1;
+  --md-link-color: #B3414A;
+  --foreground: 222 12% 12%;
+}
+
+#wenyan {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wenyan {
+  font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+#wenyan section > :first-child {
+  margin-top: 0 !important;
+}
+
+#wenyan blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  margin-top: 0;
+}
+
+#wenyan table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+#wenyan h1 {
+  padding: 0.5em 1em;
+  font-size: 22.4px;
+  text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+#wenyan h2 {
+  padding: 0.3em 1.2em;
+  font-size: 20.8px;
+  border-radius: 8px 24px 8px 24px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+#wenyan h3 {
+  padding-left: 12px;
+  font-size: 19.2px;
+  border-radius: 6px;
+  line-height: 2.4em;
+  border-left: 4px solid var(--md-primary-color);
+  border-right: 1px solid rgba(0, 0, 0, 0.12);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(15, 76, 129, 0.08);
+}
+
+#wenyan h4 {
+  font-size: 17.6px;
+  border-radius: 6px;
+}
+
+#wenyan h5 {
+  font-size: 16px;
+  border-radius: 6px;
+}
+
+#wenyan h6 {
+  font-size: 16px;
+  border-radius: 6px;
+}
+
+#wenyan blockquote {
+  font-style: italic;
+  padding: 1em 1em 1em 2em;
+  color: rgba(0, 0, 0, 0.6);
+  background: var(--md-blockquote-background, transparent);
+  border-bottom: 0.2px solid rgba(0, 0, 0, 0.04);
+  border-top: 0.2px solid rgba(0, 0, 0, 0.04);
+  border-right: 0.2px solid rgba(0, 0, 0, 0.04);
+}
+
+#wenyan p code, #wenyan li code, #wenyan td code {
+  font-family: 'Fira Code', Menlo, Operator Mono, Consolas, Monaco, monospace;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+#wenyan pre {
+  border: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+#wenyan img {
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+#wenyan figcaption {
+  text-align: center;
+  color: #888;
+  font-size: 0.8em;
+}
+
+#wenyan ol {
+  padding-left: 1.5em;
+}
+
+#wenyan ul {
+  list-style: none;
+  padding-left: 1.5em;
+}
+
+#wenyan li {
+  margin: 0.5em 8px;
+}
+
+#wenyan hr {
+  height: 1px;
+  border: none;
+  margin: 2.0em 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0));
+}
+
+#wenyan em {
+  font-style: italic;
+  font-size: inherit;
+}
+
+#wenyan a {
+  color: var(--md-primary-color);
+  text-decoration: none;
+}
+
+#wenyan .block-equation {
+  margin: 1.4em 0;
+  text-align: center;
+  overflow-x: auto;
+}
