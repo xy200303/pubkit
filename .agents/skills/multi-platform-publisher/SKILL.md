@@ -36,4 +36,4 @@ description: 微信公众号、CSDN、知乎「一稿三投」自动排版、图
 ## 4. 人工确认后发布
 
 - 未经用户明确同意，绝不调用正式发布；
-- 用户确认后调用 `pub_publish(article_dir="articles/<slug>", expect_title="...", confirm=True)`。
+- 用户确认后直接调用 `pub_publish(article_dir="articles/<slug>", platforms="...", confirm=True)`：若草稿未建或素材有改动会自动先同步最新草稿，公众号遇个人号 `48001` 自动串联网页点发表并返回 `verify_qr_url` 扫码直链，CSDN 与知乎直接完成发布并返回文章链接。

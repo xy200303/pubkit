@@ -39,8 +39,8 @@ Windows 下把 `./pubkit/pubkit` 替换为 `pubkit\pubkit.cmd`，参数一致：
 # 3. 一键同步三端草稿（也可加 --platforms csdn 只推单端）
 ./pubkit/pubkit sync articles/2026-12-04-demo
 
-# 4. 人工确认无误后正式发布（不带 --confirm 仅输出待发核对单）
-./pubkit/pubkit publish articles/2026-12-04-demo --expect-title "文章标题" --confirm
+# 4. 人工确认后一键正式发布（未同步或改过图文会自动先重同步草稿；不带 --confirm 仅输出预检单）
+./pubkit/pubkit publish articles/2026-12-04-demo --confirm
 ```
 
 MCP 会话中直接调用同名工具：`pub_status` → `page_capture` / `diagram_render` / `chart_render` / `image_generate` → `pub_sync_drafts` →（等人工确认）→ `pub_publish(confirm=True)`。

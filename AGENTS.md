@@ -61,7 +61,7 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 | `pub_sync_drafts` | **核心**：一键传三端图床、转各自排版、同步微信/CSDN/知乎草稿并截图 | `article_dir`、`platforms` |
 | `wx_sync_html` | **精品直投**：将 Agent 原生编写的内联 HTML（自动转存本地图片为 `mmbiz`）经官方接口零损写入公众号草稿箱 | `account`、`title`、`cover`、`html` / `html_path` |
 | `pub_verify_article` | 发前一致性自检：核查正文配图、封面存在性与修改时间，防止草稿残留旧图 | `article_dir` |
-| `pub_publish` | 人工确认后正式发布（默认 `confirm=False` 只预检） | `article_dir`、`expect_title`、`confirm` |
+| `pub_publish` | **一键发布流水线**：人工确认后传 `confirm=True`，未建稿或改过图文会自动先同步草稿，公众号遇 `48001` 自动串联网页点发表并出验证二维码直链，CSDN/知乎直接发表返回线上链接 | `article_dir`、`platforms`、`confirm` |
 | `wx_list_drafts` | 通过官方接口列指定账号公众号草稿箱 | `account`、`limit` |
 | `wx_delete_drafts` / `wx_preview_qr` | 按 `media_ids` 删多余草稿 / 生成官方临时预览二维码 | `account`、`media_ids` / `title` |
 | `wx_past_articles` | 读取公众号后台「发表记录」生成文末往期推荐（支持带公众号内链） | `account`、`exclude`、`limit` |

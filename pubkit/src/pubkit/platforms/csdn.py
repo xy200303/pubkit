@@ -593,6 +593,8 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
         original=bool(meta.get("original", True)),
     )
 
+    acct_before = cfg.get("CSDN_ACCOUNT") or cb.current_username()
+
     # 点击弹窗底部确认「发布文章」红色主按钮（button.btn-b-red）
     if not cb.bp.click_js(
         cb.tab,
@@ -601,13 +603,29 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
         if not cb.bp.click_js(cb.tab, "e=>(e.innerText||'').trim()==='发布文章'", last=True):
             raise CSDNError("未能点击 CSDN 弹窗内的最终「发布文章」确认按钮")
 
-    cb.bp.wait_js(
+    outcome = cb.bp.wait_js(
         cb.tab,
-        "(()=>JSON.stringify(/article\\/details\\/\\d+|mp\\.csdn\\.net.*success|发布成功/.test(location.href+' '+(document.body.innerText||''))))()",
+        "(()=>{const txt=location.href+' '+(document.body.innerText||'');"
+        "if(/安全验证|拖动下方滑块|短信验证|访问过于频繁/.test(txt))return JSON.stringify({state:'captcha'});"
+        "if(/article\\/details\\/\\d+|mp\\.csdn\\.net.*success|发布成功/.test(txt)){"
+        "const a=[...document.querySelectorAll('a[href*=\"article/details/\"]')].map(x=>x.href).find(Boolean)||'';"
+        "return JSON.stringify({state:'ok',link:a});}"
+        "return JSON.stringify(null)})()",
         timeout=30,
-        interval=1.0,
+        interval=0.8,
         desc="CSDN 发布完成",
     )
-    acct = cfg.get("CSDN_ACCOUNT") or cb.current_username()
-    post_url = f"https://blog.csdn.net/{acct}/article/details/{article_id}" if acct else cb.current_url()
-    return {"ok": True, "platform": "csdn", "article_id": article_id, "url": post_url}
+    if isinstance(outcome, dict) and outcome.get("state") == "captcha":
+        cb.bp.front_for_handoff(cb.env_id, cb.tab)
+        return {
+            "ok": False,
+            "platform": "csdn",
+            "handoff_required": True,
+            "article_id": article_id,
+            "reason": "CSDN 发布触发安全验证，已在浏览器唤起窗口，请手动完成验证后重试",
+        }
+
+    direct_link = (outcome.get("link") or "").strip() if isinstance(outcome, dict) else ""
+    acct = acct_before or cb.current_username()
+    post_url = direct_link or (f"https://blog.csdn.net/{acct}/article/details/{article_id}" if acct else cb.current_url())
+    return {"ok": True, "platform": "csdn", "state": "published", "article_id": article_id, "url": post_url}

@@ -25,6 +25,7 @@ from .adapt import (
     adapt_for_csdn,
     adapt_for_wechat,
     adapt_for_zhihu,
+    extract_local_images,
     load_article,
     resolve_article_custom_css,
     save_article_meta,
@@ -315,20 +316,68 @@ def pub_verify_article(article_dir: str) -> dict[str, Any]:
     }
 
 
+def _host_preview_image(cfg: AccountConfig, path_str: str | Path) -> str:
+    """若目标账号已配置微信官方接口且本地预览图/二维码存在，自动上传为可直接在对话展示的 mmbiz 直链（命中哈希缓存零额外开销）。"""
+    if not path_str or not wx_plat.api_configured(cfg):
+        return ""
+    p = Path(path_str)
+    if not p.is_file():
+        return ""
+    try:
+        return wx_plat.api_upload_inline_image(cfg, p)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _platform_needs_sync(article_dir: Path, meta: dict[str, Any], body: str, plat: str) -> tuple[bool, str]:
+    """检查指定平台是否尚未建稿或本地正文/配图/封面在同步后被修改过。"""
+    rec = ((meta.get("platforms") or {}).get(plat) or {})
+    draft_id = rec.get("draft_id")
+    if not draft_id:
+        return True, "missing_draft"
+    if plat == "wechat" and str(draft_id).isdigit() and not rec.get("media_id"):
+        return True, "legacy_draft_id"
+    updated_at = str(rec.get("updated_at") or "").strip()
+    if not updated_at:
+        return True, "missing_timestamp"
+    try:
+        synced_ts = time.mktime(time.strptime(updated_at, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return True, "invalid_timestamp"
+
+    watched: list[Path] = [article_dir / "body.md"]
+    if plat == "wechat" and (article_dir / "theme.css").is_file():
+        watched.append(article_dir / "theme.css")
+    cover_rel = str(meta.get("cover") or "").strip()
+    if cover_rel:
+        cov = (article_dir / cover_rel) if not Path(cover_rel).is_absolute() else Path(cover_rel)
+        if cov.is_file():
+            watched.append(cov)
+    watched.extend(extract_local_images(body, article_dir).values())
+
+    stale = [f.name for f in watched if f.is_file() and f.stat().st_mtime > synced_ts + 1]
+    if stale:
+        return True, f"modified:{','.join(sorted(set(stale)))}"
+    return False, ""
+
+
 # ----------------------------------------- 1.6 浏览器兜底：发表与已发表列表
 @mcp.tool()
 @logged
 def wx_publish_browser(account: str, title: str) -> dict[str, Any]:
     """用浏览器后台发表指定草稿（官方接口无权限时的兜底）。
 
-    流程：打开草稿 → 点发表 → 处理群发通知/继续发表 → 抓验证二维码。
-    返回 status=submitted 表示已提交、等管理员微信扫码；二维码路径在 qr 字段。
+    流程：打开草稿 → 点发表 → 处理群发通知/继续发表 → 抓验证二维码并自动转存为 mmbiz 直链。
+    返回 status=submitted 表示已提交、等管理员微信扫码；二维码直链在 qr_url 字段。
     """
     try:
         cfg = load_account(account)
-        bp = BrowserPilot(cfg)
+        bp = get_bp(cfg)
         qr = Path(WORKSPACE_ROOT) / "state" / "accounts" / account / "publish-verify-qr.png"
-        return wx_browser.publish_current_draft(bp, cfg, title, qr)
+        res = wx_browser.publish_current_draft(bp, cfg, title, qr)
+        if res.get("qr"):
+            res["qr_url"] = _host_preview_image(cfg, res["qr"])
+        return res
     except Exception as e:  # noqa: BLE001
         return _err(e, step="publish_browser")
 
@@ -623,6 +672,10 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
     for plat in targets:
         try:
             res = runners[plat](bp, cfg, d, meta, body)
+            if res.get("preview_qr"):
+                res["preview_qr_url"] = _host_preview_image(cfg, res["preview_qr"])
+            if res.get("screenshot"):
+                res["screenshot_url"] = _host_preview_image(cfg, res["screenshot"])
             results[plat] = res
             meta["platforms"][plat] = {
                 "account": cfg.account_id,
@@ -631,7 +684,9 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
                 "edit_url": res.get("edit_url") or res.get("preview_url") or "",
                 "preview_url": res.get("preview_url") or "",
                 "screenshot": res.get("screenshot") or "",
+                "screenshot_url": res.get("screenshot_url") or "",
                 "preview_qr": res.get("preview_qr") or "",
+                "preview_qr_url": res.get("preview_qr_url") or "",
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             if plat == "wechat" and res.get("style"):
@@ -667,41 +722,51 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
 @logged
 def pub_publish(
     article_dir: str,
-    expect_title: str,
+    expect_title: str = "",
     platforms: str = "wechat,csdn,zhihu",
     confirm: bool = False,
+    auto_sync: bool = True,
 ) -> dict[str, Any]:
-    """正式发表已同步的三端草稿（不可逆，必须在人工确认后调用）。
+    """端到端快速发布流水线（支持未建稿或改稿后一键完成「自动同步草稿 + 多端正式发表」）。
 
-    - 默认 confirm=False 只返回待发表核对单（含绑定账号、专栏与草稿 ID），不会真正点发布；
-    - 传 confirm=True 且 expect_title 精确一致时，校验目标账号登录无误后逐平台发表。
+    - 默认 confirm=False 只返回待发核对单（含绑定账号、专栏、当前草稿状态及是否需要自动重同步），不会真正点发布；
+    - 人工确认后传 confirm=True：
+      1. 若 auto_sync=True 且检测到目标平台尚未同步或正文/配图已更新，自动先执行 pub_sync_drafts 确保草稿最新；
+      2. 微信公众号优先调官方发布接口，若返回 48001（个人号）自动串联后台网页点发表并抓取扫码验证二维码直链（verify_qr_url）；
+      3. CSDN / 知乎自动校验账号防串号、勾选专栏标签封面并正式发表，返回线上文章直链并写入 meta.json。
     """
+    t0 = time.time()
     try:
         targets = parse_platforms(platforms)
-        d, meta, _, cfg = validate_article(article_dir, platforms=targets)
+        d, meta, body, cfg = validate_article(article_dir, platforms=targets)
         assert cfg is not None
     except Exception as e:  # noqa: BLE001
         return _err(e, step="publish-preflight")
 
     real_title = meta["title"].strip()
-    if real_title != expect_title.strip():
+    if expect_title.strip() and real_title != expect_title.strip():
         return {
             "ok": False,
             "error": f"expect_title 与 meta.json 标题不一致：《{expect_title}》≠《{real_title}》",
         }
 
     plat_records = meta.get("platforms") or {}
+    stale_map = {p: _platform_needs_sync(d, meta, body, p) for p in targets}
+    to_sync = [p for p, (need, _) in stale_map.items() if need]
+
     if not confirm:
         return {
             "ok": True,
             "mode": "dry_run_preview",
-            "note": "当前为预检模式（confirm=False），尚未发表。人工确认账号与专栏无误后传 confirm=True 正式发布。",
+            "note": "当前为预检模式（confirm=False），尚未发表。人工确认无误后传 confirm=True 即可一键自动同步并发表。",
             "account": cfg.account_id,
             "browserpilot_env": cfg.bp_env_for(),
             "title": real_title,
+            "needs_sync": {p: reason for p, (need, reason) in stale_map.items() if need},
             "targets": {
                 p: {
                     "draft_id": (plat_records.get(p) or {}).get("draft_id"),
+                    "needs_sync": stale_map[p][0],
                     "column_or_category": (
                         meta.get("csdn_category")
                         if p == "csdn"
@@ -712,11 +777,29 @@ def pub_publish(
             },
         }
 
+    sync_summary: dict[str, Any] = {}
+    if auto_sync and to_sync:
+        sync_res = pub_sync_drafts(article_dir=str(d), platforms=",".join(to_sync))
+        sync_summary = sync_res.get("results") or {}
+        if not sync_res.get("ok"):
+            return {
+                "ok": False,
+                "step": "auto_sync",
+                "account": cfg.account_id,
+                "title": real_title,
+                "error": "发前自动同步草稿未全部成功，已中止正式发表",
+                "sync_results": sync_summary,
+            }
+        # 重新读取同步更新后的 meta.json（含最新 draft_id / media_id）
+        _, meta, body = load_article(d)
+
     need_bp = any(p != "wechat" for p in targets)
-    try:
-        bp = get_bp(cfg) if need_bp else None
-    except Exception as e:  # noqa: BLE001
-        return _err(e, step="browserpilot")
+    bp: BrowserPilot | None = None
+    if need_bp:
+        try:
+            bp = get_bp(cfg)
+        except Exception as e:  # noqa: BLE001
+            return _err(e, step="browserpilot")
 
     publishers = {
         "wechat": wx_plat.publish_draft,
@@ -729,8 +812,27 @@ def pub_publish(
     for plat in targets:
         try:
             res = publishers[plat](bp, cfg, d, meta, real_title)
+            # 公众号个人号官方接口返回 48001 时，自动串联网页后台兜底发表并生成扫码验证二维码直链
+            if plat == "wechat" and res.get("code") == 48001:
+                try:
+                    wx_bp = bp or get_bp(cfg)
+                    qr_file = Path(WORKSPACE_ROOT) / "state" / "accounts" / cfg.account_id / "publish-verify-qr.png"
+                    fb = wx_browser.publish_current_draft(wx_bp, cfg, real_title, qr_file)
+                    if fb.get("qr"):
+                        fb["verify_qr_url"] = _host_preview_image(cfg, fb["qr"])
+                    res = {**res, **fb, "fallback": "wx_publish_browser"}
+                except Exception as fb_err:  # noqa: BLE001
+                    res["browser_fallback_error"] = str(fb_err)
+                    if res.get("preview_qr"):
+                        res["preview_qr_url"] = _host_preview_image(cfg, res["preview_qr"])
+
             results[plat] = res
-            if res.get("ok"):
+            is_live = bool(res.get("ok")) and (
+                res.get("state") in ("published", "submitted")
+                or res.get("status") == "published"
+                or bool(res.get("url"))
+            )
+            if is_live:
                 meta["platforms"].setdefault(plat, {}).update(
                     {
                         "account": cfg.account_id,
@@ -747,7 +849,9 @@ def pub_publish(
         "ok": all(results[p].get("ok") for p in targets),
         "account": cfg.account_id,
         "title": real_title,
+        "auto_synced_platforms": to_sync if auto_sync else [],
         "results": results,
+        "seconds": round(time.time() - t0, 1),
     }
 
 

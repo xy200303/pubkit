@@ -134,11 +134,12 @@ def main() -> None:
     p_html.add_argument("--digest", default="")
     p_html.add_argument("--author", default="")
 
-    p_pub = sub.add_parser("publish", help="发表已同步草稿（默认预检，加 --confirm 正式发表）")
+    p_pub = sub.add_parser("publish", help="一键快速发表文章（未建稿或改稿后自动先同步草稿；默认预检，加 --confirm 正式发表）")
     p_pub.add_argument("article_dir")
-    p_pub.add_argument("--expect-title", required=True)
+    p_pub.add_argument("--expect-title", default="", help="可选：额外核对期望标题（留空直接采用 meta.json 标题）")
     p_pub.add_argument("--platforms", default="wechat,csdn,zhihu")
     p_pub.add_argument("--confirm", action="store_true")
+    p_pub.add_argument("--no-auto-sync", action="store_true", help="跳过发前自动同步草稿检查")
 
     p_past = sub.add_parser("past", help="只读指定公众号后台「发表记录」生成文末往期推荐 Markdown")
     p_past.add_argument("--account", required=True)
@@ -182,6 +183,7 @@ def main() -> None:
                     expect_title=ns.expect_title,
                     platforms=ns.platforms,
                     confirm=ns.confirm,
+                    auto_sync=not ns.no_auto_sync,
                 )
             )
         )

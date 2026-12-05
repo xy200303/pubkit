@@ -481,6 +481,74 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 self.assertNotIn("当前刚发的标题", res["markdown"])
                 self.assertIn("[看得清，才敢下注](https://mp.weixin.qq.com/s/old1)", res["markdown"])
 
+    def test_pub_publish_one_click_auto_sync_and_wechat_48001_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            accts_dir, state_dir = self._setup_accounts(tmp)
+            (accts_dir / "geek_main.env").write_text(
+                "BROWSERPILOT_ENV=极客主号环境\n"
+                "AUTHOR_NAME=极客小云\n"
+                "WX_ACCOUNT=极客小云\n"
+                "WX_APPID=wx_mock_appid\n"
+                "WX_SECRET=wx_mock_secret\n"
+                "CSDN_ACCOUNT=m0_mock\n",
+                encoding="utf-8",
+            )
+            art = self._make_sample_article(tmp, account="geek_main")
+            fake_qr = tmp / "verify_qr.png"
+            Image.new("RGB", (200, 200), color=(255, 255, 255)).save(fake_qr)
+
+            call_order: list[str] = []
+
+            def mock_wx_sync(_bp, cfg, d, meta, body):
+                call_order.append("wx_sync")
+                return {"ok": True, "platform": "wechat", "draft_id": "mid_wx_1", "media_id": "mid_wx_1", "preview_url": "https://mp.weixin.qq.com/s?p=1"}
+
+            def mock_csdn_sync(_bp, cfg, d, meta, body):
+                call_order.append("csdn_sync")
+                return {"ok": True, "platform": "csdn", "draft_id": "171900001", "edit_url": "https://editor.csdn.net/md/?articleId=171900001"}
+
+            def mock_wx_pub(_bp, cfg, d, meta, title):
+                call_order.append("wx_pub_api")
+                return {"ok": False, "handoff_required": True, "code": 48001, "media_id": "mid_wx_1"}
+
+            def mock_wx_browser_pub(_bp, cfg, title, qr_out):
+                call_order.append("wx_pub_browser")
+                return {"ok": True, "status": "submitted", "qr": str(fake_qr)}
+
+            def mock_csdn_pub(_bp, cfg, d, meta, title):
+                call_order.append("csdn_pub")
+                self.assertEqual(meta["platforms"]["csdn"]["draft_id"], "171900001")
+                return {"ok": True, "platform": "csdn", "state": "published", "article_id": "171900001", "url": "https://blog.csdn.net/m0_mock/article/details/171900001"}
+
+            with (
+                patch("pubkit.env.ACCOUNTS_DIR", accts_dir),
+                patch("pubkit.env.STATE_ACCOUNTS_DIR", state_dir),
+                patch("pubkit.server.get_bp", return_value=object()),
+                patch("pubkit.platforms.wechat.sync_draft", side_effect=mock_wx_sync),
+                patch("pubkit.platforms.csdn.sync_draft", side_effect=mock_csdn_sync),
+                patch("pubkit.platforms.wechat.publish_draft", side_effect=mock_wx_pub),
+                patch("pubkit.platforms.wechat_browser.publish_current_draft", side_effect=mock_wx_browser_pub),
+                patch("pubkit.platforms.csdn.publish_draft", side_effect=mock_csdn_pub),
+                patch("pubkit.platforms.wechat.api_upload_inline_image", return_value="https://mmbiz.qpic.cn/mmbiz_png/verify_qr/0"),
+            ):
+                # 1) 预检识别出两个平台均尚未同步草稿
+                pre = pub_publish(article_dir=str(art), platforms="wechat,csdn", confirm=False)
+                self.assertTrue(pre["ok"])
+                self.assertEqual(set(pre["needs_sync"].keys()), {"wechat", "csdn"})
+
+                # 2) 一键 confirm=True：自动先跑两平台草稿同步 -> 公众号 48001 自动切浏览器发表并返直链 -> CSDN 直接发表落库
+                live = pub_publish(article_dir=str(art), platforms="wechat,csdn", confirm=True)
+                self.assertTrue(live["ok"])
+                self.assertEqual(live["auto_synced_platforms"], ["wechat", "csdn"])
+                self.assertEqual(call_order, ["wx_sync", "csdn_sync", "wx_pub_api", "wx_pub_browser", "csdn_pub"])
+                self.assertEqual(live["results"]["wechat"]["verify_qr_url"], "https://mmbiz.qpic.cn/mmbiz_png/verify_qr/0")
+                self.assertEqual(live["results"]["csdn"]["url"], "https://blog.csdn.net/m0_mock/article/details/171900001")
+
+                saved_meta = json.loads((art / "meta.json").read_text(encoding="utf-8"))
+                self.assertTrue(saved_meta["platforms"]["csdn"]["published"])
+                self.assertEqual(saved_meta["platforms"]["csdn"]["published_url"], "https://blog.csdn.net/m0_mock/article/details/171900001")
+
 
 if __name__ == "__main__":
     unittest.main()
