@@ -157,6 +157,18 @@ def render_wenyan(
             timeout=120,
         )
         out = proc.stdout.decode("utf-8", errors="replace").strip()
+        if not out.strip():
+            # 典型症状：wenyan 2.0.13 在 Node 20 上会静默输出 0 字节且退出码为 0。
+            # 这里给出能直接定位的提示，而不是笼统地说「没装 CLI」。
+            ver = ""
+            try:
+                ver = subprocess.run(["node", "--version"], capture_output=True, timeout=10).stdout.decode().strip()
+            except Exception:  # noqa: BLE001
+                pass
+            raise RenderError(
+                f"wenyan 输出为空（退出码 {proc.returncode}，Node {ver or '未知'}）。"
+                "已知 wenyan 在 Node 20 上会静默失败，请把 Node 升到 22 及以上。"
+            )
         if proc.returncode != 0 or "<section" not in out:
             err = proc.stderr.decode("utf-8", errors="replace").strip()
             raise RenderError(f"wenyan 渲染失败：{(err or out)[-400:]}")
