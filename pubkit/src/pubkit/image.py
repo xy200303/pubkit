@@ -255,44 +255,8 @@ def crop_cover_16x9(cover_path: str | Path, out_path: str | Path | None = None) 
         return str(dest)
 
 
-def build_svg_diagram(nodes: list[dict], edges: list[dict], direction: str = "LR") -> str:
-    """无生图 Key 时的纯本地 SVG 结构图兜底生成。"""
-    pad, box_w, box_h, gap = 40, 176, 72, 84
-    ids = [n["id"] for n in nodes]
-    pos: dict[str, tuple[float, float]] = {}
-    for idx, nid in enumerate(ids):
-        if direction.upper() == "LR":
-            pos[nid] = (pad + idx * (box_w + gap), pad)
-        else:
-            pos[nid] = (pad, pad + idx * (box_h + gap))
-    w = int(max(p[0] for p in pos.values()) + box_w + pad)
-    h = int(max(p[1] for p in pos.values()) + box_h + pad)
-    rnd = random.Random(7)
-    lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
-        f'<rect width="{w}" height="{h}" fill="#ffffff"/>',
-    ]
-    for e in edges:
-        if e.get("from") in pos and e.get("to") in pos:
-            ax, ay = pos[e["from"]]
-            bx, by = pos[e["to"]]
-            if direction.upper() == "LR":
-                x1, y1, x2, y2 = ax + box_w, ay + box_h / 2, bx, by + box_h / 2
-            else:
-                x1, y1, x2, y2 = ax + box_w / 2, ay + box_h, bx + box_w / 2, by
-            lines.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#0F4C81" stroke-width="2"/>')
-    for n in nodes:
-        x, y = pos[n["id"]]
-        dx = rnd.uniform(-0.5, 0.5)
-        lbl = str(n.get("label", n["id"]))
-        lines.append(
-            f'<rect x="{x + dx:.1f}" y="{y:.1f}" width="{box_w}" height="{box_h}" rx="10" '
-            'fill="#EEF3FD" stroke="#0F4C81" stroke-width="2"/>'
-        )
-        lines.append(
-            f'<text x="{x + box_w / 2:.1f}" y="{y + box_h / 2 + 6:.1f}" font-size="16" '
-            'font-family="Microsoft YaHei,PingFang SC,sans-serif" fill="#1F2937" text-anchor="middle">'
-            f"{lbl}</text>"
-        )
-    lines.append("</svg>")
-    return "\n".join(lines)
+def build_svg_diagram(nodes: list[dict], edges: list[dict], direction: str = "LR", theme: str = "light", title: str = "") -> str:
+    """生成符合 7 层遮罩与 CSS 变量规范的精确矢量 SVG。"""
+    from .visual import build_precision_svg
+
+    return build_precision_svg(nodes=nodes, edges=edges, direction=direction, theme=theme, title=title)

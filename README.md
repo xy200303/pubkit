@@ -11,7 +11,10 @@
   - **微信公众号**：`wxmd` 13 套内联 CSS 主题渲染 + 外链自动转文末脚注 + `mmbiz` 图床（支持官方 API 与纯浏览器双通道，无需 Linux `xclip`）；
   - **CSDN**：直驱官方双栏 Markdown 编辑器（`editor.csdn.net/md/`），自动转存 `csdnimg` 图床，完整保留代码高亮、LaTeX 公式、表格与外链；
   - **知乎专栏**：内置 `md2zhihu` 转换器，自动转存 `zhimg` 图床、将 `$...$`/`$$...$$` 转为知乎原生公式节点、管道表格转 HTML `<table>`、标题归一为知乎二级标题体系。
-- **每篇强制绑定专栏**：`csdn_category`（CSDN 分类专栏）与 `zhihu_column`（知乎收录专栏）按篇文章在 `meta.json` 强制必填，杜绝错投或漏挂专栏。
+- **深度写作与出版级视觉体系**：
+  - **`pipeline/` 创作总控**：以「读者读完能带走什么」为唯一价值试金石，追求优美从容的现代汉语文气；
+  - **三个高纯度内置 Skills**：`deep-writing`（一手取证 + 同案例因果推演 + 31 条中文去 AI 味手术刀）、`visual-craft`（一手原图截取 + `@2x` 精确几何框图 + 300 DPI 极简数据图 + 杂志级留白封面）、`multi-platform-publisher`（防串号三端同步）；
+  - **全套配图工具链**：内置 `page_capture`（论文/GitHub 原图无网格截取）、`diagram_render`（`@2x` 锐利零错字 SVG/HTML 框图）、`chart_render`（Economist / SemiAnalysis 风格高清数据图）与 `image_generate`。
 - **草稿先行、人工把关**：`pub_sync_drafts` 同稿原地更新不堆垃圾草稿，并产出三端编辑器实况截图；`pub_publish` 默认预检，仅在显式 `confirm=True` 且标题精确匹配时发表。
 
 ## 快速上手
@@ -63,9 +66,9 @@ pubkit\pubkit.cmd publish articles/2026-12-04-hello --expect-title "文章标题
 | --- | --- |
 | `AGENTS.md` | Agent 工作总纲：写作标准、一稿三投流程、质量红线与汇报规范 |
 | `accounts/` | 多账号凭据目录：一套矩阵一份 `<id>.env`（仅 `_template.env` 入库，真实凭据已忽略） |
-| `.agents/` | 自动挂载的 `pubkit` MCP 插件与写作/图表/分发 Skill |
+| `.agents/` | 自动挂载的 `pubkit` MCP 插件与三大核心技能（`deep-writing` / `visual-craft` / `multi-platform-publisher`） |
 | `pubkit/` | 核心 Python 服务包（MCP `stdio`/`http` + 跨平台 CLI） |
 | `libs/wxmd/` | 微信公众号 13 套主题 CSS 内联渲染引擎 |
-| `pipeline/` | `WRITING.md`（写作心法）与 `DAILY.md`（日常操作手册） |
+| `pipeline/` | `WRITING.md`（深度写作与文气总纲）、`SOURCES.md`（一手信源与选题池）、`DAILY.md`（操作手册） |
 | `articles/` | 文章目录与 `_template/` 模板 |
-| `state/` | 选题参考笔记与本地运行缓存（敏感 JSON 已被 Git 忽略） |
+| `state/` | 纯运行时本地缓存（全目录已被 Git 忽略，不存放人工文档） |

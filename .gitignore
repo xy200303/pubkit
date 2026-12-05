@@ -14,10 +14,8 @@ inbox/
 articles/*/render/
 articles/*/.preview/
 
-# 本地状态与分账号凭据缓存（绝不入库）
-state/*.json
-state/accounts/
-state/refimages/
+# 本地运行态与分账号凭据缓存（绝不入库，创作规范统一在 pipeline/）
+state/
 
 # 依赖与构建缓存
 *.log

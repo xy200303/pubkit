@@ -31,6 +31,7 @@ from .adapt import (
 )
 from .bp import BPError, BrowserPilot
 from .cache import record_history
+from .chart import render_chart
 from .env import (
     WORKSPACE_ROOT,
     AccountConfig,
@@ -40,8 +41,6 @@ from .env import (
     resolve_optional_account,
 )
 from .image import (
-    build_diagram_prompt,
-    build_svg_diagram,
     download_image,
     generate_image,
     poll_task,
@@ -50,6 +49,7 @@ from .image import (
 from .platforms import csdn as csdn_plat
 from .platforms import wechat as wx_plat
 from .platforms import zhihu as zhihu_plat
+from .visual import capture_web_figure, render_diagram
 
 ROOT = WORKSPACE_ROOT
 LOG_DIR = WORKSPACE_ROOT / "logs"
@@ -348,37 +348,111 @@ def image_download(url: str, out_path: str = "") -> dict[str, Any]:
 
 @mcp.tool()
 @logged
+def page_capture(
+    url: str,
+    out_path: str = "",
+    selector: str = "",
+    xpath: str = "",
+    wait_seconds: float = 1.5,
+    account: str = "",
+) -> dict[str, Any]:
+    """从 arXiv HTML 论文、GitHub 仓库/PR 或官方技术博客截取一手高清原图或实验表（无坐标网格，截完自动关闭临时标签）。
+
+    - 传 selector（如 'figure#S3.F2'、'article table'）或 xpath 精准截取目标图表；留空则截取首屏视口；
+    - 遇到登录墙或人机验证会立即停止并报错，绝不尝试绕过。
+    """
+    try:
+        cfg = _infer_account_from_out_path(out_path, explicit_account=account)
+        bp = get_bp(cfg)
+        return capture_web_figure(
+            bp=bp,
+            url=url,
+            out_path=out_path,
+            selector=selector,
+            xpath=xpath,
+            wait_seconds=wait_seconds,
+        )
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="page_capture")
+
+
+@mcp.tool()
+@logged
 def diagram_render(
-    nodes: list[dict],
+    svg: str = "",
+    html: str = "",
+    nodes: list[dict] | None = None,
     edges: list[dict] | None = None,
     direction: str = "LR",
-    style: str = "hand",
+    theme: str = "light",
     title: str = "",
-    aspect_ratio: str = "16:9",
-    resolution: str = "2K",
+    subtitle: str = "",
+    scale: float = 2.0,
     out_path: str = "",
     account: str = "",
-    engine: str = "ai",
 ) -> dict[str, Any]:
-    """生成架构图 / 流程图（默认 AI 生成清晰信息图；engine='svg' 时走纯本地矢量图兜底）。"""
+    """以 @2x Retina 高清分辨率渲染零错字技术架构图、流程图或对比信息卡（彻底废除 AI 扩散糊字框图）。
+
+    三种输入任选其一：
+      1. svg：自包含精确矢量 SVG（推荐，遵循 visual-craft 的 7 层遮罩与 CSS 变量规范）；
+      2. html：自包含双栏/多栏技术机制对比卡 HTML；
+      3. nodes + edges：结构化拓扑节点与有向连线，自动分层排布为学术级矢量图并光栅化为 @2x PNG。
+    """
     try:
-        if not nodes:
-            return {"ok": False, "error": "nodes 至少包含一个节点"}
-        if engine == "svg":
-            svg = build_svg_diagram(nodes, edges or [], direction=direction)
-            dest = Path(out_path) if out_path else (ROOT / "assets" / f"diagram-{int(time.time())}.svg")
-            if not dest.is_absolute():
-                dest = ROOT / dest
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(svg, encoding="utf-8")
-            return {"ok": True, "engine": "svg", "path": str(dest)}
-        cfg = _infer_account_from_out_path(out_path, explicit_account=account)
-        prompt = build_diagram_prompt(nodes, edges or [], direction=direction, style=style, title=title)
-        res = generate_image(prompt, aspect_ratio=aspect_ratio, resolution=resolution, out_path=out_path, account=cfg)
-        res["prompt"] = prompt
-        return res
+        bp: BrowserPilot | None = None
+        if not out_path.lower().endswith(".svg"):
+            try:
+                cfg = _infer_account_from_out_path(out_path, explicit_account=account)
+                bp = get_bp(cfg)
+            except Exception:  # noqa: BLE001
+                bp = None
+        return render_diagram(
+            svg=svg,
+            html=html,
+            nodes=nodes,
+            edges=edges,
+            direction=direction,
+            theme=theme,
+            title=title,
+            subtitle=subtitle,
+            scale=scale,
+            out_path=out_path,
+            bp=bp,
+        )
     except Exception as e:  # noqa: BLE001
         return _err(e, step="diagram_render")
+
+
+@mcp.tool()
+@logged
+def chart_render(
+    data: list[dict] | dict,
+    kind: str = "bar",
+    title: str = "",
+    subtitle: str = "",
+    source: str = "",
+    unit: str = "",
+    accent: str = "#0F4C81",
+    out_path: str = "",
+) -> dict[str, Any]:
+    """渲染出版级高清数据图（Economist / SemiAnalysis 极简风格，300 DPI PNG，跨平台中文字体自适应，无手绘抖动）。
+
+    - kind 支持 'bar'（柱状）、'barh'（横向榜单柱状）、'line'（趋势折线）；
+    - data 支持 [{'label': 'A', 'value': 42, 'highlight': True}, ...]、多序列字典行或 {'labels': [...], 'series': [...]}。
+    """
+    try:
+        return render_chart(
+            data=data,
+            kind=kind,
+            title=title,
+            subtitle=subtitle,
+            source=source,
+            unit=unit,
+            accent=accent,
+            out_path=out_path,
+        )
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="chart_render")
 
 
 # ------------------------------------------------------------------ 4. 无状态绑号：一稿三投草稿同步与受控发布

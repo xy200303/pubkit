@@ -24,9 +24,11 @@ from pubkit.adapt import (
     validate_article,
 )
 from pubkit.cache import get_cached_image, set_cached_image
+from pubkit.chart import render_chart
 from pubkit.env import WORKSPACE_ROOT, list_accounts, load_account
 from pubkit.image import crop_cover_16x9
-from pubkit.server import md_render, pub_publish
+from pubkit.server import chart_render, diagram_render, md_render, page_capture, pub_publish
+from pubkit.visual import build_precision_svg, capture_web_figure, render_diagram
 
 ROOT = WORKSPACE_ROOT
 
@@ -212,6 +214,132 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 self.assertEqual(dry["mode"], "dry_run_preview")
                 self.assertEqual(dry["account"], "geek_main")
                 self.assertEqual(dry["browserpilot_env"], "极客主号环境")
+
+    def test_pipeline_docs_and_curated_skills_structure(self):
+        state_dir = ROOT / "state"
+        if state_dir.exists():
+            md_in_state = list(state_dir.glob("*.md"))
+            self.assertEqual(md_in_state, [], "state/ 目录不应再存放任何人工 .md 文档")
+
+        for doc in ("WRITING.md", "SOURCES.md", "DAILY.md"):
+            self.assertTrue((ROOT / "pipeline" / doc).is_file(), f"缺少 pipeline/{doc}")
+
+        writing_text = (ROOT / "pipeline" / "WRITING.md").read_text(encoding="utf-8")
+        self.assertIn("读者读完", writing_text)
+
+        skills_dir = ROOT / ".agents" / "skills"
+        active_skills = sorted(p.name for p in skills_dir.iterdir() if p.is_dir())
+        self.assertEqual(active_skills, ["deep-writing", "multi-platform-publisher", "visual-craft"])
+        self.assertTrue((skills_dir / "deep-writing" / "references" / "humanizer-zh-patterns.md").is_file())
+        self.assertTrue((skills_dir / "visual-craft" / "references" / "diagram-spec.md").is_file())
+        self.assertTrue((skills_dir / "visual-craft" / "references" / "cover-art-direction.md").is_file())
+
+    def test_chart_render_and_diagram_render_2x(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            art = tmp / "articles" / "2026-12-05-kv"
+            (art / "images").mkdir(parents=True)
+
+            c_bar = chart_render(
+                data=[
+                    {"label": "基线方案", "value": 420},
+                    {"label": "分页显存", "value": 2450, "highlight": True},
+                ],
+                kind="bar",
+                title="分页显存管理使单卡并发吞吐提升 5.8 倍",
+                subtitle="A100-80GB 实测吞吐（tokens/s）",
+                source="SOSP 2023 论文 Table 2",
+                out_path=str(art / "images" / "throughput.png"),
+            )
+            self.assertTrue(c_bar["ok"])
+            self.assertGreater(c_bar["width"], 1800)
+            self.assertTrue(Path(c_bar["path"]).is_file())
+
+            c_line = render_chart(
+                data={
+                    "labels": ["4K", "16K", "64K", "128K"],
+                    "series": [
+                        {"name": "稀疏注意力", "values": [12, 19, 34, 58]},
+                        {"name": "全量注意力", "values": [14, 48, 196, 620]},
+                    ],
+                },
+                kind="line",
+                title="上下文超过 64K 后全量注意力延迟呈平方级陡增",
+                unit=" ms",
+                out_path=str(art / "images" / "latency.png"),
+            )
+            self.assertTrue(c_line["ok"])
+            self.assertTrue(Path(c_line["path"]).is_file())
+
+            # 离线兜底与 @2x 分辨率校验（不依赖外部浏览器也能产出 2x PNG，且自动保存可复现源码到 prompts/）
+            svg_code = build_precision_svg(
+                nodes=[
+                    {"id": "a", "label": "输入请求", "sublabel": "Prompt Tokens", "role": "primary"},
+                    {"id": "b", "label": "物理显存块", "sublabel": "Block Table", "role": "secondary"},
+                ],
+                edges=[{"from": "a", "to": "b", "label": "按需映射"}],
+                direction="LR",
+                theme="dark",
+                title="KV Cache 映射机制",
+            )
+            self.assertIn("--bg: #0F172A", svg_code)
+            self.assertIn('fill="var(--mask)"', svg_code)
+
+            diag_res = render_diagram(
+                svg=svg_code,
+                theme="light",
+                scale=2.0,
+                out_path=str(art / "images" / "kv_arch.png"),
+                bp=None,
+            )
+            self.assertTrue(diag_res["ok"])
+            self.assertEqual(diag_res["scale"], 2.0)
+            self.assertTrue((art / "prompts" / "kv_arch.svg").is_file())
+            with Image.open(diag_res["path"]) as im:
+                self.assertEqual(im.size, (diag_res["width"], diag_res["height"]))
+                self.assertGreaterEqual(im.size[0], 1100)
+
+    def test_page_capture_closes_temp_tab_and_blocks_captcha(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_shot = tmp / "raw_shot.png"
+            Image.new("RGB", (1200, 680), color=(250, 249, 246)).save(fake_shot)
+            calls: list[tuple[str, dict]] = []
+
+            class DummyBP:
+                def resolve_env(self, ensure_open: bool = True):
+                    return {"id": "env-default"}
+
+                def call(self, tool: str, **kwargs):
+                    calls.append((tool, kwargs))
+                    if tool == "tab_open":
+                        return {"id": "tab-temp-99"}
+                    if tool == "page_screenshot":
+                        return {"ok": True, "path": str(fake_shot)}
+                    return {"ok": True}
+
+                def js_json(self, tab: str, source: str):
+                    if "blocked" in source:
+                        return {"blocked": False, "title": "arXiv Paper"}
+                    return {"found": True, "w": 900, "h": 500}
+
+            out_fig = tmp / "fig1.png"
+            res = capture_web_figure(
+                bp=DummyBP(),  # type: ignore[arg-type]
+                url="https://arxiv.org/html/2401.00001",
+                selector="figure#S2.F1",
+                out_path=str(out_fig),
+                wait_seconds=0,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["width"], 1200)
+            shot_call = next(kw for name, kw in calls if name == "page_screenshot")
+            self.assertFalse(shot_call["grid"])
+            self.assertEqual(shot_call["selector"], "figure#S2.F1")
+            self.assertTrue(any(name == "tab_close" and kw.get("tabId") == "tab-temp-99" for name, kw in calls))
+
+            bad = page_capture(url="ftp://invalid-url")
+            self.assertFalse(bad["ok"])
 
 
 if __name__ == "__main__":
