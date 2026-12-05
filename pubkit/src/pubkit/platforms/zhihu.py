@@ -8,13 +8,14 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
 from pathlib import Path
 from typing import Any
 
-from ..adapt import adapt_for_zhihu, extract_local_images
+from ..adapt import adapt_for_zhihu, extract_local_images, strip_foreign_blocks
 from ..bp import BPError, BrowserPilot
 from ..cache import get_cached_image, set_cached_image
 from ..env import AccountConfig
@@ -174,15 +175,31 @@ class ZhihuBrowser:
         set_cached_image(self.cfg, "zhihu", path, str(url))
         return str(url)
 
-    def set_title_cover_and_body(self, title: str, html: str, cover_path: Path | None) -> dict[str, Any]:
+    def set_title_cover_and_body(
+        self,
+        title: str,
+        html: str,
+        cover_path: Path | None,
+        replace_cover: bool = False,
+    ) -> dict[str, Any]:
         # 1) 标题
         title_sel = 'textarea[placeholder*="请输入标题"], .WriteIndex-titleInput textarea'
         self.bp.call("page_click", tabId=self.tab, selector=title_sel)
         self.bp.call("page_key", tabId=self.tab, shortcut="ctrl+a")
         self.bp.call("page_type", tabId=self.tab, selector=title_sel, text=title[:100], entry="paste")
 
-        # 2) 题图（若当前无题图且提供了封面）
+        # 2) 题图（若本地封面哈希已更新，先点删除按钮清掉旧题图再重传）
         if cover_path and cover_path.exists():
+            if replace_cover:
+                removed = bool(
+                    self.bp.js_json(
+                        self.tab,
+                        "(()=>{const rm=document.querySelector('.WriteCover-deleteButton,button[aria-label*=\"删除\"],.TitleImage button');"
+                        "if(rm){rm.click();return true}return false})()",
+                    )
+                )
+                if removed:
+                    time.sleep(0.5)
             has_cover = self.bp.js_json(
                 self.tab,
                 "(()=>JSON.stringify(!!document.querySelector('.WriteCover-previewWrapper img,.TitleImage img')))()",
@@ -345,14 +362,20 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
 
     prev_state = ((meta.get("platforms") or {}).get("zhihu") or {})
     draft_id = str(prev_state.get("draft_id") or "")
+    cur_cover_hash = (
+        hashlib.sha256(cover_path.read_bytes()).hexdigest()[:16]
+        if (cover_path and cover_path.is_file())
+        else ""
+    )
+    replace_cover = bool(cur_cover_hash and cur_cover_hash != str(prev_state.get("cover_hash") or ""))
 
     zb = ZhihuBrowser(bp, cfg)
     zb.open_editor(draft_id=draft_id)
     zb.verify_account_match()
     steps.append(f"editor:{'reopen:' + draft_id if draft_id else 'new'}")
 
-    # 1. 上传本地图片到知乎 zhimg.com 图床
-    local_imgs = extract_local_images(body, article_dir)
+    # 1. 上传当前平台实际用到的本地图片到知乎 zhimg.com 图床
+    local_imgs = extract_local_images(strip_foreign_blocks(body, "zhihu"), article_dir)
     img_map: dict[str, str] = {}
     for raw_src, p in local_imgs.items():
         img_map[raw_src] = zb.upload_inline_image(p)
@@ -369,7 +392,12 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
     md_out.write_text(adapted["markdown"], encoding="utf-8")
 
     # 3. 写入标题、题图与知乎富文本正文
-    zb.set_title_cover_and_body(title=title, html=adapted["html"], cover_path=cover_path)
+    zb.set_title_cover_and_body(
+        title=title,
+        html=adapted["html"],
+        cover_path=cover_path,
+        replace_cover=replace_cover,
+    )
     steps.append("body_injected")
 
     # 4. 绑定话题与强制必填的知乎专栏
@@ -383,6 +411,7 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
 
     preview_dir = article_dir / ".preview"
     shot_path = bp.screenshot(zb.tab, preview_dir / "zhihu.png")
+    bp.unlock_env(zb.env_id)
     edit_url = f"https://zhuanlan.zhihu.com/p/{draft_id}/edit" if draft_id else WRITE_URL
 
     return {
@@ -391,13 +420,14 @@ def sync_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: di
         "draft_id": draft_id,
         "edit_url": edit_url,
         "column": column_name,
+        "cover_hash": cur_cover_hash,
         "html_path": str(html_out),
         "screenshot": shot_path,
         "steps": steps,
     }
 
 
-def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str) -> dict[str, Any]:
+def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta: dict[str, Any], expect_title: str, body: str = "") -> dict[str, Any]:
     prev = ((meta.get("platforms") or {}).get("zhihu") or {})
     draft_id = str(prev.get("draft_id") or "")
     if not draft_id:
@@ -432,6 +462,7 @@ def publish_draft(bp: BrowserPilot, cfg: AccountConfig, article_dir: Path, meta:
         interval=1.0,
         desc="知乎专栏发布完成",
     )
+    bp.unlock_env(zb.env_id)
     return {
         "ok": True,
         "platform": "zhihu",

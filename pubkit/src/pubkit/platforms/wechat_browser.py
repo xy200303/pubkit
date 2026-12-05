@@ -50,6 +50,7 @@ def list_published(bp: BrowserPilot, cfg: AccountConfig, count: int = 30) -> lis
     data = bp.js_json(tab, src) or {}
     if "err_msg" in str(data):
         raise WeChatBrowserError(f"读取发表记录失败：{data}")
+    bp.unlock_env(bp.resolve_env(cfg.bp_env_for("wechat"), ensure_open=False).get("id", ""))
     return data.get("list") or []
 
 
@@ -141,7 +142,7 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
     # 弹窗是串联的：群发通知确认 → 未开启群发通知提示 → 可能还有原创/定时。
     # 不同账号状态不同（群发次数用完时提示文案也变），所以按「继续发表 / 主按钮」逐个点掉。
     for _ in range(4):
-        dlg = js("""(()=>{const ds=[...document.querySelectorAll('.weui-desktop-dialog__wrp')]
+        dlg = js(r"""(()=>{const ds=[...document.querySelectorAll('.weui-desktop-dialog__wrp')]
             .filter(d=>d.getBoundingClientRect().width>0);
             if(!ds.length)return JSON.stringify({open:false});
             const d=ds[ds.length-1];
@@ -174,6 +175,7 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
                 "qr": str(qr_out), "steps": steps}
 
     if need_qr.get("done"):
+        bp.unlock_env(bp.resolve_env(cfg.bp_env_for("wechat"), ensure_open=False).get("id", ""))
         steps.append({"step": "published", "ok": True})
         return {"ok": True, "status": "published", "steps": steps}
 
