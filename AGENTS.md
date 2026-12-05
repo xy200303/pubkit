@@ -51,7 +51,7 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
-| `pub_status` | 体检：盘点全部或指定 `account` 的 BrowserPilot 环境、三端登录态与已有专栏列表 | `account`、`platforms` |
+| `pub_status` | 体检：盘点全部或指定 `account` 的公众号官方接口凭据、CSDN/知乎登录态与已有专栏列表 | `account`、`platforms` |
 | `md_render` | 离线编译三端排版文件并校验 `meta.json` | `article_dir` 或 `markdown`、`theme` |
 | `page_capture` | 从 arXiv HTML 论文、GitHub 或官方博客无网格高清截取一手原图/实验表 | `url`、`selector`、`out_path` |
 | `diagram_render` | `@2x` Retina 分辨率渲染零错字精确 SVG 架构图或 HTML 技术对比卡 | `svg` / `html` / `nodes`、`theme`、`out_path` |
@@ -59,15 +59,15 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
 | `image_generate` / `image_task` | AI 生成有设计感的自由构图带标题封面（`21:9`）或查询异步任务 | `prompt`、`aspect_ratio`、`out_path` |
 | `image_download` | 下载公开静态论文图或官方博客原图到本地 | `url`、`out_path` |
 | `pub_sync_drafts` | **核心**：一键传三端图床、转各自排版、同步微信/CSDN/知乎草稿并截图 | `article_dir`、`platforms` |
-| `wx_sync_html` | **精品直粘**：将 Agent 原生编写的内联 HTML（自动转存本地图片为 `mmbiz`）直接合成粘贴进公众号草稿 | `account`、`title`、`html` / `html_path`、`cover` |
+| `wx_sync_html` | **精品直投**：将 Agent 原生编写的内联 HTML（自动转存本地图片为 `mmbiz`）经官方接口零损写入公众号草稿箱 | `account`、`title`、`cover`、`html` / `html_path` |
 | `pub_verify_article` | 发前一致性自检：核查正文配图、封面存在性与修改时间，防止草稿残留旧图 | `article_dir` |
 | `pub_publish` | 人工确认后正式发布（默认 `confirm=False` 只预检） | `article_dir`、`expect_title`、`confirm` |
-| `wx_list_drafts` | 列指定账号公众号草稿箱 | `account`、`limit` |
-| `wx_delete_drafts` / `wx_preview_qr` | 删多余公众号草稿 / 重取预览或验证二维码 | `account`、`appmsgids` / `kind` |
+| `wx_list_drafts` | 通过官方接口列指定账号公众号草稿箱 | `account`、`limit` |
+| `wx_delete_drafts` / `wx_preview_qr` | 按 `media_ids` 删多余草稿 / 生成官方临时预览二维码 | `account`、`media_ids` / `title` |
 
 ## 4. 每天的标准流程
 
-1. **`pub_status` 体检**：检查目标 `account`（`accounts/<id>.env`）绑定的 `BROWSERPILOT_ENV` 下微信、CSDN、知乎登录态与身份一致性，顺带记下该号已有的 **CSDN 分类专栏**与**知乎专栏**列表；哪端掉登录就停下提醒用户扫码，**严禁尝试自动登录或绕过验证码**。
+1. **`pub_status` 体检**：检查目标 `account`（`accounts/<id>.env`）的微信公众号官方接口连通性，以及 `BROWSERPILOT_ENV` 下 CSDN、知乎登录态与已有**分类专栏/收录专栏**列表；CSDN 或知乎掉登录就提醒用户扫码，**严禁尝试自动登录或绕过验证码**。
 2. **先立价值再动笔**：先读 `pipeline/WRITING.md`、`pipeline/SOURCES.md` 并加载 `deep-writing` 技能；动笔前必须回答「读者读完会带走什么」，避开该号历史 `history.json` 写过的题目。
 3. **建文章目录 `articles/YYYY-MM-DD-<slug>/`**（参考 `articles/_template/`）：
    - `body.md`：唯一 Markdown 正文（不含一级标题，本地图片写相对路径 `images/xxx.png`，公式与表格按标准写）；
@@ -78,8 +78,8 @@ state/                    # 纯运行时本地缓存（全目录 Git 忽略，�
    - **一句话自由设计封面**：先读 `pipeline/notes/image-style.md` 最新规则，将一句话提示词（明确主题、读者与准确标题文字，不锁死版式与画风）存入 `prompts/cover.md`，再用 `image_generate` 生成 `21:9` 封面（文字不贴边、严禁 PIL 贴字补丁），每张图出完必须用 `read_file` 肉眼逐字质检。
 5. **一键同步三端草稿**：`pub_sync_drafts(article_dir="articles/<slug>")`
    - 自动将同一张本地图片按哈希缓存分别传到微信 `mmbiz`、CSDN `csdnimg`、知乎 `zhimg` 图床，彻底杜绝跨平台防盗链裂图；
-   - **公众号**走 `@wenyan-md/cli`（自带 8 套内置主题 + `pipeline/themes/` 13 套迁移主题 + `generate-wechat-theme` 单篇定制 `theme.css`，原生支持 MathJax 矢量公式、Mac 高亮代码块与外链脚注）；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走内置 `md2zhihu` 转换（原生公式标签 + HTML 表格 + 二级标题归一）；
-   - 同稿重复同步会自动原地更新已有草稿，并在 `<article_dir>/.preview/` 生成三端实况截图与公众号预览二维码。
+   - **公众号**走 `@wenyan-md/cli` 原生编译（8 套内置主题 + `pipeline/themes/` 13 套主题 + `generate-wechat-theme` 单篇 `theme.css`，原生支持矢量公式、高亮代码块与引用脚注）并通过微信官方 `draft/add`、`draft/update` 接口零浏览器依赖直写草稿；**CSDN** 走官方双栏 Markdown 编辑器；**知乎**走内置 `md2zhihu` 转换（原生公式标签 + HTML 表格 + 二级标题归一）；
+   - 同稿重复同步会自动原地更新已有草稿，并在 `<article_dir>/.preview/` 生成公众号预览二维码与 CSDN/知乎实况截图。
 6. **汇报并等人工确认**：把三端草稿状态报给用户，**未经人工明确同意，绝不调用 `pub_publish(confirm=True)`**。
 
 ## 5. 写法与文气

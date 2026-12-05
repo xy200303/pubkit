@@ -8,7 +8,7 @@
 
 - **无状态多账号矩阵隔离（`accounts/<id>.env`）**：你有几套号就建几份 `.env`，每套号绑定独立的 `BROWSERPILOT_ENV` 浏览器窗口与独立的 `state/accounts/<id>/` 图床/Token 缓存；每篇文章通过 `meta.json` 的 `"account"` 强制绑定目标账号并核验登录身份，多号并行绝不串号。
 - **三端各自最优排版，互不污染**：
-  - **微信公众号**：基于 `wenyan`（`@wenyan-md/cli`）渲染，内置 8 套文颜主题 + `pipeline/themes/` 下 13 套 `#wenyan` 扩展主题 + 单篇 `theme.css` 自由定制，原生支持 MathJax 矢量公式、Mac 语法高亮代码块、外链转脚注与 `mmbiz` 图床（同时提供 `wx_sync_html` 原生 HTML 直粘工具）；
+  - **微信公众号**：基于 `wenyan`（`@wenyan-md/cli`）渲染，内置 8 套文颜主题 + `pipeline/themes/` 下 13 套 `#wenyan` 扩展主题 + 单篇 `theme.css` 自由定制，全程通过微信官方 HTTP 接口（`draft/add` / `draft/update` / `draft/get`）零浏览器依赖落库并生成预览二维码（同时提供 `wx_sync_html` 原生 HTML 直投工具）；
   - **CSDN**：直驱官方双栏 Markdown 编辑器（`editor.csdn.net/md/`），自动转存 `csdnimg` 图床，完整保留代码高亮、LaTeX 公式、表格与外链；
   - **知乎专栏**：内置 `md2zhihu` 转换器，自动转存 `zhimg` 图床、将 `$...$`/`$$...$$` 转为知乎原生公式节点、管道表格转 HTML `<table>`、标题归一为知乎二级标题体系。
 - **深度写作与出版级视觉体系**：
@@ -27,7 +27,7 @@ npm install -g @wenyan-md/cli
 cp accounts/_template.env accounts/geek_cloud.env
 ```
 
-打开 [BrowserPilot](https://browser.xyun.dev) 并在设置中开启本地 MCP，为每个运营账号创建独立环境窗口并扫码登录好对应的微信公众号、CSDN、知乎，将环境名或 ID 填入 `accounts/<账号名>.env` 的 `BROWSERPILOT_ENV`。
+在 `accounts/<账号名>.env` 中填入微信公众号 `WX_APPID` 与 `WX_SECRET`（并在公众号后台配置本机出口 IP 白名单，公众号全程无需浏览器）；同时打开 [BrowserPilot](https://browser.xyun.dev) 开启本地 MCP，为每个运营账号创建独立窗口扫码登录 CSDN 与知乎，将环境名或 ID 填入 `BROWSERPILOT_ENV`。
 
 ### 2. 检查全部或指定账号状态与已有专栏
 

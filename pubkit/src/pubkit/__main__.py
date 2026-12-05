@@ -125,11 +125,11 @@ def main() -> None:
     p_sync.add_argument("article_dir")
     p_sync.add_argument("--platforms", default="wechat,csdn,zhihu")
 
-    p_html = sub.add_parser("sync-html", help="将自定义内联 HTML 文件直接粘贴同步至指定公众号草稿箱")
+    p_html = sub.add_parser("sync-html", help="将自定义内联 HTML 文件通过官方接口零损同步至指定公众号草稿箱")
     p_html.add_argument("html_path")
     p_html.add_argument("--account", required=True)
     p_html.add_argument("--title", required=True)
-    p_html.add_argument("--cover", default="")
+    p_html.add_argument("--cover", required=True, help="封面图片路径（公众号官方草稿接口必填）")
     p_html.add_argument("--digest", default="")
     p_html.add_argument("--author", default="")
 

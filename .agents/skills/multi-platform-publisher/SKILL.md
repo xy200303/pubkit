@@ -8,8 +8,8 @@ description: 微信公众号、CSDN、知乎「一稿三投」自动排版、图
 ## 1. 开工体检与专栏盘点
 
 动手前先调 `pub_status()`（或 `pub_status(account="<id>")`）：
-- 确认 `accounts/<id>.env` 对应的 BrowserPilot 环境（`BROWSERPILOT_ENV`）已连接，且微信、CSDN、知乎三端已登录、无串号告警；
-- 若任一端掉登录，提醒用户在对应 BrowserPilot 窗口扫码登录，**严禁尝试自动账密重登或绕过验证码**；
+- 确认 `accounts/<id>.env` 的微信公众号官方接口连通（`WX_APPID` / `WX_SECRET`），以及对应 BrowserPilot 环境（`BROWSERPILOT_ENV`）下 CSDN、知乎已登录且无串号告警；
+- 若 CSDN 或知乎掉登录，提醒用户在对应 BrowserPilot 窗口扫码登录，**严禁尝试自动账密重登或绕过验证码**；
 - 从返回结果查看该账号已有的 **CSDN 分类专栏（`categories`）** 与 **知乎专栏（`columns`）**，供填写本文 `meta.json`。
 
 ## 2. 单篇文章目录规范
@@ -27,7 +27,7 @@ description: 微信公众号、CSDN、知乎「一稿三投」自动排版、图
 ## 3. 同步三端草稿
 
 调用 `pub_sync_drafts(article_dir="articles/<slug>")`（或命令行 `pubkit sync articles/<slug>`）：
-- **微信公众号**：自动传 `mmbiz` 图床 → `@wenyan-md/cli` 原生编译内联 CSS（含矢量公式、代码高亮与文末「引用链接」脚注） → 配置了官方接口（`WX_APPID` / `WX_SECRET`）时全程走 `draft/add` 与 `draft/update` 官方接口落库（不经网页 ProseMirror 重存），并由 `draft/get` 临时预览链接生成预览二维码；
+- **微信公众号**：纯官方 HTTP 接口零浏览器依赖 → 自动传 `mmbiz` 图床 → `@wenyan-md/cli` 原生编译内联 CSS（矢量公式、代码高亮与引用链接脚注） → 经 `draft/add` 与 `draft/update` 无损落库，并由 `draft/get` 临时预览链接生成二维码；
 - **CSDN**：走官方双栏 Markdown 编辑器 `editor.csdn.net/md/` → 传 `csdnimg` 图床 → 写入原生 GFM Markdown → 勾选必填 `csdn_category`、标签、摘要与封面存草稿；
 - **知乎专栏**：内置 `md2zhihu` 转换 → 传 `zhimg` 图床、LaTeX 转知乎原生公式节点、表格转 HTML `<table>`、标题归一 `h2/h3` → 写入草稿、上传题图、绑定话题并强制勾选 `zhihu_column`。
 

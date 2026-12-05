@@ -364,12 +364,20 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             bad = page_capture(url="ftp://invalid-url")
             self.assertFalse(bad["ok"])
 
-    def test_wechat_official_api_closed_loop_never_touches_browser(self):
+    def test_wechat_pure_official_api_zero_browser_dependency(self):
         from pubkit.platforms import wechat as wx_plat
+
+        self.assertFalse(hasattr(wx_plat, "WeChatBrowser"), "公众号驱动不应残留任何浏览器自动化类")
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             accts_dir, state_dir = self._setup_accounts(tmp)
+            cfg_no_api = load_account("ai_lab", accounts_dir=accts_dir, state_root=state_dir)
+            art_no_api = self._make_sample_article(tmp / "no_api", account="ai_lab")
+            _, meta_no, body_no, _ = validate_article(art_no_api, ["wechat"], accounts_dir=accts_dir)
+            with self.assertRaisesRegex(wx_plat.WeChatError, "WX_APPID"):
+                wx_plat.sync_draft(None, cfg_no_api, art_no_api, meta_no, body_no)
+
             (accts_dir / "geek_main.env").write_text(
                 "BROWSERPILOT_ENV=极客主号环境\n"
                 "AUTHOR_NAME=极客小云\n"
@@ -400,7 +408,7 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             def fake_post_json(c, endpoint, payload):
                 api_calls.append(f"json:{endpoint}")
                 if endpoint == "/cgi-bin/draft/batchget":
-                    return {"item": list(drafts_db) if payload.get("offset", 0) == 0 else []}
+                    return {"total_count": len(drafts_db), "item": list(drafts_db) if payload.get("offset", 0) == 0 else []}
                 if endpoint == "/cgi-bin/draft/add":
                     drafts_db.append(
                         {
@@ -417,23 +425,30 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                     return {"errcode": 0, "errmsg": "ok"}
                 if endpoint == "/cgi-bin/draft/get":
                     return {"news_item": [{"title": meta["title"], "url": "https://mp.weixin.qq.com/s?tempkey=fresh"}]}
+                if endpoint == "/cgi-bin/freepublish/submit":
+                    raise wx_plat.WeChatError("微信接口错误 48001: api unauthorized")
                 raise AssertionError(f"Unexpected endpoint {endpoint}")
 
             with (
+                patch.object(wx_plat, "get_api_token", return_value="mock_access_token_12345678"),
                 patch.object(wx_plat, "_api_post_file_authed", side_effect=fake_post_file),
                 patch.object(wx_plat, "_api_post_json", side_effect=fake_post_json),
-                patch.object(wx_plat, "WeChatBrowser", side_effect=AssertionError("禁止触碰网页 ProseMirror 编辑器")),
             ):
-                # 已有同名草稿 mid_stale_dup 时应直接原地 draft/update，无需 BrowserPilot (bp=None)
+                st = wx_plat.check_status(None, cfg)
+                self.assertTrue(st["ok"])
+                self.assertEqual(st["mode"], "official_api")
+
                 res1 = wx_plat.sync_draft(None, cfg, art, meta, body)
                 self.assertTrue(res1["ok"])
-                self.assertEqual(res1["mode"], "official_api")
                 self.assertEqual(res1["media_id"], "mid_stale_dup")
                 self.assertIn("api:updated", res1["steps"])
                 self.assertTrue(Path(res1["preview_qr"]).is_file())
-                self.assertIn("json:/cgi-bin/draft/update", api_calls)
 
-                # 若草稿箱为空则走 draft/add 新建，且封面命中缓存不再重复上传永久素材
+                pub_res = wx_plat.publish_draft(None, cfg, art, {"platforms": {"wechat": {"media_id": "mid_stale_dup"}}}, meta["title"])
+                self.assertFalse(pub_res["ok"])
+                self.assertTrue(pub_res["handoff_required"])
+                self.assertEqual(pub_res["code"], 48001)
+
                 drafts_db.clear()
                 api_calls.clear()
                 res2 = wx_plat.sync_draft(None, cfg, art, meta, body)

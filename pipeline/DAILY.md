@@ -5,8 +5,9 @@
 ## 1. 多账号配置（`accounts/<account>.env`）
 
 每套运营矩阵一份独立配置文件，复制 `accounts/_template.env` 为 `accounts/<账号名>.env`（如 `accounts/geek_cloud.env`）：
-- `BROWSERPILOT_ENV`：该套账号专属的 BrowserPilot 环境 ID 或环境名称（独立窗口物理隔离 Cookie），在该窗口内提前扫码登录好对应的公众号、CSDN、知乎；
-- `WX_ACCOUNT` / `CSDN_ACCOUNT` / `ZHIHU_ACCOUNT`：用于同步前防串号强核验（浏览器实际登录身份与 `.env` 不一致会直接拦截）；
+- `WX_APPID` / `WX_SECRET`：微信公众号官方接口凭据（公众号全程走纯官方 HTTP 接口，无需浏览器）；
+- `BROWSERPILOT_ENV`：该套账号专属的 BrowserPilot 环境 ID 或环境名称（供 CSDN 与知乎物理隔离 Cookie），在该窗口内提前扫码登录好对应的 CSDN、知乎；
+- `CSDN_ACCOUNT` / `ZHIHU_ACCOUNT`：用于同步前防串号强核验（浏览器实际登录身份与 `.env` 不一致会直接拦截）；
 - **注意**：`csdn_category` 与 `zhihu_column` 严禁放 `.env`，必须在每篇文章自己的 `meta.json` 里与 `account` 一起按篇显式填写。
 
 ## 2. 文章目录结构
@@ -50,5 +51,5 @@ MCP 会话中直接调用同名工具：`pub_status` → `page_capture` / `diagr
 | --- | --- |
 | 报缺少 `csdn_category` / `zhihu_column` | 先调 `pub_status` 看账号已有专栏，补进该篇 `meta.json` |
 | 某端提示未登录或安全验证 | 工具会自动把对应 BrowserPilot 窗口拉到前台，手动扫码/验证后重跑即可 |
-| 公众号报 `40164` | 本机出口 IP 未加公众号白名单，添加白名单或留空 `WX_APPID` 走纯浏览器模式 |
-| 公众号发表卡扫码验证 | 查看 `.preview/wechat-verify-qr.png` 扫码确认 |
+| 公众号报 `40164` | 本机出口 IP 未加公众号白名单，去公众号后台「设置与开发 → 基本配置」添加本机出口 IP |
+| 公众号发表返回 `48001` | 个人号无官方发表接口权限（仅企业认证号开放），草稿已无损就绪，用手机「订阅号助手」勾原创一键发表 |
