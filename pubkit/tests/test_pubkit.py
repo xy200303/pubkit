@@ -194,7 +194,7 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             csdn = adapt_for_csdn(body, image_map={"images/arch.png": "https://i-blog.csdnimg.cn/direct/mock.png"})
             self.assertEqual(
                 csdn["markdown"],
-                body.replace("images/arch.png", "https://i-blog.csdnimg.cn/direct/mock.png"),
+                body.replace("images/arch.png", "https://i-blog.csdnimg.cn/direct/mock.png", 1),
             )
             self.assertIn("[arXiv 论文](https://arxiv.org/abs/2401.00001)", csdn["markdown"])
 
