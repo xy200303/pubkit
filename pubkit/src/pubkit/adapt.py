@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -200,6 +201,65 @@ def strip_foreign_blocks(markdown: str, platform: str) -> str:
     def repl(m: re.Match[str]) -> str:
         return m.group(2) if m.group(1).lower() == platform else ""
     return PLATFORM_BLOCK_RE.sub(repl, markdown)
+
+
+def _file_sha16(path: Path | None) -> str:
+    if not path or not path.is_file():
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def compute_platform_signature(article_dir: Path, meta: dict[str, Any], body: str, platform: str) -> str:
+    """计算指定平台的内容与元数据确定性指纹，用于识别改标题/摘要/标签/配图/封面后需重跑草稿同步。"""
+    plat_body = strip_foreign_blocks(body, platform)
+    local_imgs = extract_local_images(plat_body, article_dir)
+    img_hashes = {rel: _file_sha16(p) for rel, p in sorted(local_imgs.items())}
+
+    cover_rel = str(meta.get("cover") or "").strip()
+    cov_path = ((article_dir / cover_rel) if not Path(cover_rel).is_absolute() else Path(cover_rel)) if cover_rel else None
+
+    payload: dict[str, Any] = {
+        "platform": platform,
+        "title": str(meta.get("title") or "").strip(),
+        "digest": str(meta.get("digest") or "").strip(),
+        "author": str(meta.get("author") or "").strip(),
+        "body_sha": hashlib.sha256(plat_body.encode("utf-8")).hexdigest()[:16],
+        "cover_sha": _file_sha16(cov_path),
+        "images": img_hashes,
+    }
+    if platform == "wechat":
+        custom_css, custom_name = resolve_article_custom_css(article_dir, meta)
+        custom_html = article_dir / "wechat.html"
+        payload.update(
+            {
+                "theme": str(meta.get("theme") or "auto"),
+                "primary_color": str(meta.get("primary_color") or "#0F4C81"),
+                "font": str(meta.get("font") or ""),
+                "open_comment": bool(meta.get("open_comment", True)),
+                "only_fans_comment": bool(meta.get("only_fans_comment", False)),
+                "custom_css_sha": hashlib.sha256(custom_css.encode("utf-8")).hexdigest()[:16] if custom_css else "",
+                "custom_theme_name": custom_name,
+                "wechat_html_sha": _file_sha16(custom_html),
+            }
+        )
+    elif platform == "csdn":
+        payload.update(
+            {
+                "csdn_category": str(meta.get("csdn_category") or "").strip(),
+                "tags": [str(t).strip() for t in (meta.get("tags") or []) if str(t).strip()][:5],
+                "original": bool(meta.get("original", True)),
+            }
+        )
+    elif platform == "zhihu":
+        payload.update(
+            {
+                "zhihu_column": str(meta.get("zhihu_column") or "").strip(),
+                "tags": [str(t).strip() for t in (meta.get("tags") or []) if str(t).strip()][:3],
+            }
+        )
+
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 def adapt_for_wechat(
     markdown: str,

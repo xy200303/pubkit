@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import json
 import time
 from contextlib import asynccontextmanager
@@ -25,10 +26,12 @@ from .adapt import (
     adapt_for_csdn,
     adapt_for_wechat,
     adapt_for_zhihu,
+    compute_platform_signature,
     extract_local_images,
     load_article,
     resolve_article_custom_css,
     save_article_meta,
+    strip_foreign_blocks,
     validate_article,
 )
 from .bp import BPError, BrowserPilot
@@ -251,13 +254,8 @@ def pub_status(account: str = "", platforms: str = "wechat,csdn,zhihu") -> dict[
 # --------------------------------------------------- 1.5 文章一致性自检（防旧图旧稿）
 @mcp.tool()
 @logged
-def pub_verify_article(article_dir: str) -> dict[str, Any]:
-    """同步前自检：图片是否齐全、素材是否比上次同步更新、草稿记录是否齐全。
-
-    专门用来挡住「改了图但草稿里还是旧图」这类错误：
-    只要 images/ 下任一文件的修改时间晚于 meta 里记录的 updated_at，
-    就说明这张图还没同步进草稿，必须重新 sync。
-    """
+def pub_verify_article(article_dir: str, platforms: str = "") -> dict[str, Any]:
+    """发前一致性自检：核查正文配图（跳过代码块内示例）、封面存在性，以及各目标平台的草稿同步状态与过期原因。"""
     try:
         d = Path(article_dir).expanduser().resolve()
         meta_path = d / "meta.json"
@@ -273,44 +271,67 @@ def pub_verify_article(article_dir: str) -> dict[str, Any]:
     warnings: list[str] = []
 
     import re
-    refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", body)
-    if not refs:
+
+    # 用代码块感知扫描检查不存在的本地图片引用（不会误判 ``` 代码块里的示例语法）
+    code_free = re.sub(r"^```[\s\S]*?^```", "", body, flags=re.MULTILINE)
+    raw_refs = [
+        m.group(2).strip()
+        for m in re.finditer(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", code_free)
+        if not m.group(2).strip().startswith(("http://", "https://", "data:", "//"))
+    ]
+    if not raw_refs and "![".lower() not in code_free:
         warnings.append("正文没有配图")
+
     image_files: list[Path] = []
-    for ref in refs:
-        if ref.startswith("http"):
-            continue
-        f = (d / ref).resolve()
+    for ref in raw_refs:
+        f = Path(ref) if Path(ref).is_absolute() else (d / ref).resolve()
         if not f.exists():
             issues.append(f"正文引用的图片不存在：{ref}")
         else:
             image_files.append(f)
 
-    cover = meta.get("cover") or ""
-    cover_file = (d / cover).resolve() if cover else None
-    if cover and not cover_file.exists():
+    cover = str(meta.get("cover") or "").strip()
+    cover_file = (Path(cover) if Path(cover).is_absolute() else (d / cover).resolve()) if cover else None
+    if cover and (not cover_file or not cover_file.exists()):
         issues.append(f"封面不存在：{cover}")
     if cover_file and cover_file.exists():
         image_files.append(cover_file)
 
-    wx = ((meta.get("platforms") or {}).get("wechat") or {})
-    updated_at = wx.get("updated_at") or ""
-    draft_id = wx.get("draft_id")
-    if not draft_id:
+    plat_records = meta.get("platforms") or {}
+    if platforms.strip():
+        try:
+            check_plats = parse_platforms(platforms)
+        except Exception as e:  # noqa: BLE001
+            return _err(e, step="verify:platforms")
+    else:
+        synced_plats = [p for p in ALL_PLATFORMS if (plat_records.get(p) or {}).get("draft_id")]
+        check_plats = synced_plats or ["wechat"]
+
+    platform_status: dict[str, Any] = {}
+    for p in check_plats:
+        rec = plat_records.get(p) or {}
+        needs, reason = _platform_needs_sync(d, meta, body, p)
+        platform_status[p] = {
+            "draft_id": rec.get("draft_id"),
+            "updated_at": rec.get("updated_at") or "",
+            "published": bool(rec.get("published")),
+            "needs_sync": needs,
+            "reason": reason,
+        }
+        if needs and reason != "missing_draft":
+            issues.append(f"{p} 草稿已过期（{reason}），发前需重新同步")
+
+    if not any((plat_records.get(p) or {}).get("draft_id") for p in check_plats):
         warnings.append("还没有同步记录，先跑 pub_sync_drafts")
 
-    if updated_at:
-        synced = time.mktime(time.strptime(updated_at, "%Y-%m-%d %H:%M:%S"))
-        stale = [f.name for f in image_files if f.stat().st_mtime > synced + 1]
-        if stale:
-            issues.append("这些图在上次同步之后又被改过，草稿里仍是旧图：" + "、".join(sorted(set(stale))))
-
+    primary = plat_records.get(check_plats[0]) or {}
     return {
         "ok": not issues,
         "article_dir": str(d),
-        "draft_id": draft_id,
-        "last_sync": updated_at,
-        "images": len(image_files),
+        "draft_id": primary.get("draft_id"),
+        "last_sync": primary.get("updated_at") or "",
+        "images": len({str(p) for p in image_files}),
+        "platform_status": platform_status,
         "issues": issues,
         "warnings": warnings,
     }
@@ -345,6 +366,12 @@ def _platform_needs_sync(article_dir: Path, meta: dict[str, Any], body: str, pla
     except ValueError:
         return True, "invalid_timestamp"
 
+    saved_sig = str(rec.get("content_sig") or "").strip()
+    if saved_sig:
+        cur_sig = compute_platform_signature(article_dir, meta, body, plat)
+        if cur_sig != saved_sig:
+            return True, "content_or_meta_changed"
+
     watched: list[Path] = [article_dir / "body.md"]
     if plat == "wechat" and (article_dir / "theme.css").is_file():
         watched.append(article_dir / "theme.css")
@@ -353,7 +380,7 @@ def _platform_needs_sync(article_dir: Path, meta: dict[str, Any], body: str, pla
         cov = (article_dir / cover_rel) if not Path(cover_rel).is_absolute() else Path(cover_rel)
         if cov.is_file():
             watched.append(cov)
-    watched.extend(extract_local_images(body, article_dir).values())
+    watched.extend(extract_local_images(strip_foreign_blocks(body, plat), article_dir).values())
 
     stale = [f.name for f in watched if f.is_file() and f.stat().st_mtime > synced_ts + 1]
     if stale:
@@ -729,6 +756,7 @@ def pub_sync_drafts(article_dir: str, platforms: str = "wechat,csdn,zhihu") -> d
                 "preview_qr": res.get("preview_qr") or "",
                 "preview_qr_url": res.get("preview_qr_url") or "",
                 "cover_hash": res.get("cover_hash") or "",
+                "content_sig": compute_platform_signature(d, meta, body, plat),
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             if plat == "wechat" and res.get("style"):
@@ -841,11 +869,11 @@ def _run_publish_pipeline(
     meta.setdefault("platforms", {})
     for plat in targets:
         try:
-            res = (
-                publishers[plat](bp, cfg, d, meta, real_title, body)
-                if plat == "csdn"
-                else publishers[plat](bp, cfg, d, meta, real_title)
-            )
+            pub_fn = publishers[plat]
+            if len(inspect.signature(pub_fn).parameters) >= 6:
+                res = pub_fn(bp, cfg, d, meta, real_title, body)
+            else:
+                res = pub_fn(bp, cfg, d, meta, real_title)
             if plat == "wechat" and res.get("code") == 48001:
                 try:
                     wx_bp = bp or get_bp(cfg)
