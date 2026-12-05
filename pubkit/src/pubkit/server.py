@@ -33,6 +33,7 @@ from .adapt import (
 from .bp import BPError, BrowserPilot
 from .cache import record_history
 from .chart import render_chart
+from .bp import BrowserPilot
 from .env import (
     WORKSPACE_ROOT,
     AccountConfig,
@@ -47,6 +48,7 @@ from .image import (
     poll_task,
     submit_task,
 )
+from .platforms import wechat_browser as wx_browser
 from .platforms import csdn as csdn_plat
 from .platforms import wechat as wx_plat
 from .platforms import zhihu as zhihu_plat
@@ -312,6 +314,43 @@ def pub_verify_article(article_dir: str) -> dict[str, Any]:
         "issues": issues,
         "warnings": warnings,
     }
+
+
+# ----------------------------------------- 1.6 浏览器兜底：发表与已发表列表
+@mcp.tool()
+@logged
+def wx_publish_browser(account: str, title: str) -> dict[str, Any]:
+    """用浏览器后台发表指定草稿（官方接口无权限时的兜底）。
+
+    流程：打开草稿 → 点发表 → 处理群发通知/继续发表 → 抓验证二维码。
+    返回 status=submitted 表示已提交、等管理员微信扫码；二维码路径在 qr 字段。
+    """
+    try:
+        cfg = load_account(account)
+        bp = BrowserPilot(cfg)
+        qr = Path(WORKSPACE_ROOT) / "state" / "accounts" / account / "publish-verify-qr.png"
+        return wx_browser.publish_current_draft(bp, cfg, title, qr)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="publish_browser")
+
+
+@mcp.tool()
+@logged
+def wx_past_articles(account: str, exclude: str = "", limit: int = 4, links: bool = True) -> dict[str, Any]:
+    """取公众号「发表记录」里最近的文章，用于文末往期推荐（只含已发表）。"""
+    try:
+        cfg = load_account(account)
+        bp = BrowserPilot(cfg)
+        items = wx_browser.list_published(bp, cfg, count=30)
+    except Exception as e:  # noqa: BLE001
+        return _err(e, step="past_articles")
+
+    rows = [x for x in items if (x.get("title") or "").strip() != exclude.strip()][:limit]
+    markdown = "\n".join(
+        f"- [{x['title']}]({x.get('link','')})" if links else f"- {x['title']}" for x in rows
+    )
+    return {"ok": True, "total_published": len(items), "count": len(rows),
+            "markdown": "**往期推荐**\n\n" + markdown, "items": rows}
 
 
 # ------------------------------------------------------------------ 2. 本地离线三端编译预览
