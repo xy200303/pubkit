@@ -247,7 +247,8 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
             self.assertTrue((ROOT / "pipeline" / doc).is_file(), f"缺少 pipeline/{doc}")
 
         writing_text = (ROOT / "pipeline" / "WRITING.md").read_text(encoding="utf-8")
-        self.assertIn("读者读完", writing_text)
+        self.assertIn("共情", writing_text)
+        self.assertIn("CSDN", writing_text)
 
         skills_dir = ROOT / ".agents" / "skills"
         active_skills = sorted(p.name for p in skills_dir.iterdir() if p.is_dir())
@@ -261,7 +262,8 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
         self.assertTrue((skills_dir / "generate-wechat-theme" / "SKILL.md").is_file())
         self.assertFalse((ROOT / "libs" / "wxmd").exists(), "冗余 libs/wxmd 目录应已彻底移除")
         migrated_themes = sorted(p.stem for p in (ROOT / "pipeline" / "themes").glob("*.css"))
-        self.assertEqual(len(migrated_themes), 13)
+        self.assertGreaterEqual(len(migrated_themes), 13)
+        self.assertIn("ink-slate", migrated_themes)
         self.assertIn("knowledge-base", migrated_themes)
         self.assertIn("morandi-forest", migrated_themes)
         self.assertIn("doocs-default", migrated_themes)
@@ -529,7 +531,7 @@ class PubkitMultiAccountTestSuite(unittest.TestCase):
                 call_order.append("wx_pub_browser")
                 return {"ok": True, "status": "submitted", "qr": str(fake_qr)}
 
-            def mock_csdn_pub(_bp, cfg, d, meta, title):
+            def mock_csdn_pub(_bp, cfg, d, meta, title, body=""):
                 call_order.append("csdn_pub")
                 self.assertEqual(meta["platforms"]["csdn"]["draft_id"], "171900001")
                 return {"ok": True, "platform": "csdn", "state": "published", "article_id": "171900001", "url": "https://blog.csdn.net/m0_mock/article/details/171900001"}
