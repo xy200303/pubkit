@@ -439,6 +439,48 @@ def check_status(_bp: Any, cfg: AccountConfig) -> dict[str, Any]:
     return out
 
 
+PAST_PLACEHOLDER = "<!-- PAST_ARTICLES -->"
+
+
+def build_past_articles_markdown(bp: Any, cfg: AccountConfig, exclude_title: str, limit: int = 3) -> str:
+    """从公众号后台「发表记录」生成往期推荐。
+
+    只读已发表的内容——本地写完但没发表的草稿绝不能出现在这里，
+    读者点进去只会看到 404 或无权访问。
+    """
+    from ..bp import BrowserPilot
+    from . import wechat_browser
+
+    try:
+        items = wechat_browser.list_published(bp, cfg, count=max(20, limit + 5))
+    except Exception:  # noqa: BLE001
+        return ""
+    titles = [(x.get("title") or "").strip() for x in items]
+    # 微信列表会把超长标题截断，同一篇会出现「完整标题」和「它的前缀」，去重
+    cleaned = [
+        x for x in items
+        if not any(o != (x.get("title") or "").strip()
+                   and o.startswith((x.get("title") or "").strip())
+                   and len(o) > len((x.get("title") or "").strip()) for o in titles)
+    ]
+    rows = [x for x in cleaned if (x.get("title") or "").strip() != exclude_title.strip()][:limit]
+    if not rows:
+        return ""
+    lines = [
+        f"- [{x['title']}]({x.get('link','')})" if x.get("link") else f"- {x['title']}"
+        for x in rows
+    ]
+    return "**往期推荐**\n\n" + "\n".join(lines)
+
+
+def fill_past_articles(bp: Any, cfg: AccountConfig, body: str, title: str) -> tuple[str, bool]:
+    """把 body 里的 PAST_ARTICLES 占位符替换成真实的已发表列表。"""
+    if PAST_PLACEHOLDER not in body:
+        return body, False
+    md = build_past_articles_markdown(bp, cfg, title)
+    return body.replace(PAST_PLACEHOLDER, md), True
+
+
 def sync_draft(
     _bp: Any,
     cfg: AccountConfig,
@@ -449,6 +491,13 @@ def sync_draft(
     require_api(cfg)
     steps: list[str] = []
     title = meta["title"].strip()
+    if "<!-- PAST_ARTICLES -->" in body:
+        try:
+            bp_obj = _bp or BrowserPilot(cfg)
+            body, filled = fill_past_articles(bp_obj, cfg, body, title)
+            steps.append(f"past_articles:{'ok' if filled else 'skip'}")
+        except Exception as e:  # noqa: BLE001
+            steps.append(f"past_articles:error:{str(e)[:60]}")
     author = meta.get("author") or cfg.author_default() or "极客小云"
     digest = meta.get("digest", "")
     cover_rel = meta["cover"]
