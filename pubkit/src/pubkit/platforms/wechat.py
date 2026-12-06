@@ -19,6 +19,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from ..bp import BrowserPilot
+
 from ..adapt import adapt_for_wechat, extract_local_images, resolve_article_custom_css, strip_foreign_blocks
 from ..cache import get_cached_image, set_cached_image
 from ..env import AccountConfig
@@ -448,7 +450,6 @@ def build_past_articles_markdown(bp: Any, cfg: AccountConfig, exclude_title: str
     只读已发表的内容——本地写完但没发表的草稿绝不能出现在这里，
     读者点进去只会看到 404 或无权访问。
     """
-    from ..bp import BrowserPilot
     from . import wechat_browser
 
     try:
