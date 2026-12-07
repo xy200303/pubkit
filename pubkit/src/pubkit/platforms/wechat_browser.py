@@ -113,6 +113,38 @@ def open_draft_by_title(bp: BrowserPilot, cfg: AccountConfig, title: str) -> str
     return tab
 
 
+def _ensure_active_tab(bp: BrowserPilot, tab: str, env_id: str) -> tuple[str, bool]:
+    """确保草稿编辑页所在标签是「可见且激活」的。
+
+    后台标签页的 innerWidth/innerHeight 会是 0，此时任何坐标点击都会落空，
+    表现就是「点了发表但没有任何弹窗」。这种情况下把同一个 URL 在可见窗口里重开一个标签。
+    """
+    try:
+        bp.call("page_unlock", tabId=tab)
+    except Exception:  # noqa: BLE001
+        pass
+    time.sleep(0.8)
+    try:
+        size = bp.js_json(tab, "(()=>JSON.stringify({w:innerWidth,h:innerHeight}))()") or {}
+    except Exception:  # noqa: BLE001
+        size = {}
+    if isinstance(size, dict) and (size.get("w") or 0) > 0:
+        return tab, False
+    try:
+        url = bp.js_json(tab, "(()=>JSON.stringify(location.href))()")
+        url = url if isinstance(url, str) else ""
+        if not url:
+            return tab, False
+        opened = bp.call("tab_open", env=env_id, url=url)
+        new_tab = opened.get("tabId") or opened.get("id") or ""
+        if new_tab:
+            time.sleep(2.5)
+            return new_tab, True
+    except Exception:  # noqa: BLE001
+        pass
+    return tab, False
+
+
 def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_out: Path) -> dict[str, Any]:
     """在已打开的草稿编辑页点「发表」，处理弹窗，最后抓验证二维码。
 
@@ -120,6 +152,14 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
     """
     tab = open_draft_by_title(bp, cfg, title)
     steps: list[dict[str, Any]] = []
+
+    # 关键前置：后台标签页点不动。先确保标签可见，必要时在可见窗口重开。
+    try:
+        _env_id = bp.resolve_env(cfg.bp_env_for("wechat") if hasattr(cfg, "bp_env_for") else "")["id"]
+    except Exception:  # noqa: BLE001
+        _env_id = ""
+    tab, reopened = _ensure_active_tab(bp, tab, _env_id)
+    steps.append({"step": "active_tab", "ok": True, "detail": f"reopened={reopened}"})
 
     def js(src: str) -> Any:
         return bp.js_json(tab, src)
@@ -131,9 +171,10 @@ def publish_current_draft(bp: BrowserPilot, cfg: AccountConfig, title: str, qr_o
     cm = ensure_comments_enabled(bp, tab)
     steps.append({"step": "comments", "ok": bool(cm.get("ok")), "detail": str(cm)[:80]})
 
-    clicked = js("""(()=>{const b=[...document.querySelectorAll('a,button')]
-        .find(x=>(x.innerText||'').trim()==='发表'&&x.getBoundingClientRect().width>0);
-        if(!b)return JSON.stringify({ok:false});b.click();return JSON.stringify({ok:true})})()""")
+    clicked = js("""(()=>{const b=document.querySelector('.mass_send')
+        || [...document.querySelectorAll('a,button')].find(x=>(x.innerText||'').trim()==='发表');
+        if(!b)return JSON.stringify({ok:false});
+        b.click();return JSON.stringify({ok:true})})()""")
     if not (clicked or {}).get("ok"):
         return {"ok": False, "status": "blocked", "reason": "找不到「发表」按钮", "steps": steps}
     steps.append({"step": "click_publish", "ok": True})
